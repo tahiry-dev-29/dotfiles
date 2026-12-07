@@ -6,5 +6,9 @@
 __pycache__/
 *.pyc
 
+# Ignore encrypted secret files (never commit secrets)
+*.secret
+secrets/
+
 # Ignore backup folders created by install.sh
 .dotfiles_backup_*

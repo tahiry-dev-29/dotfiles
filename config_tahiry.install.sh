@@ -7,26 +7,26 @@ DOTFILES_DIR="$HOME/dotfiles"
 CONFIG_DIR="$HOME/.config"
 CURRENT_DATE="$(date +%Y%m%d_%H%M%S)"
 
-# --- Fonctions de sélection interactive (Espace = cocher/décocher) ---
+# --- Interactive selection functions (Space = check/uncheck) ---
 
-# ask_yes_no : prompt simple où Espace = Oui, n/N = Non
+# ask_yes_no : simple prompt where Space = Yes, n/N = No
 ask_yes_no() {
     local prompt="$1"
     local key
-    echo -n "  [?] $prompt [espace=Oui / n=Non] "
+    echo -n "  [?] $prompt [space=Yes / n=No] "
     read -s -n 1 key
     echo ""
     if [ "$key" = "n" ] || [ "$key" = "N" ]; then
-        echo "  ⏭️  Non."
+        echo "  ⏭️  No."
         return 1
     else
-        echo "  ✅ Oui."
+        echo "  ✅ Yes."
         return 0
     fi
 }
 
-# select_apps : menu à cases à cocher navigable aux flèches, Espace pour basculer
-# Usage: select_apps nom_tableau_apps nom_tableau_wants
+# select_apps : checkbox menu navigable with arrows, Space to toggle
+# Usage: select_apps apps_array_name wants_array_name
 select_apps() {
     local -n _apps=$1
     local -n _wants=$2
@@ -34,7 +34,7 @@ select_apps() {
     local selected=0
     local i key key2 key3 app
 
-    # Initialiser tout à true par défaut
+    # Initialize all to true by default
     for ((i=0; i<count; i++)); do
         _wants[${_apps[$i]}]=true
     done
@@ -46,8 +46,8 @@ select_apps() {
 
         echo ""
         echo "==============================================="
-        echo "📋  Sélection des applications à installer"
-        echo "   Flèches haut/bas : naviguer   Espace : cocher/décocher   Entrée : valider"
+        echo "📋  Select applications to install"
+        echo "   Up/Down arrows: navigate   Space: toggle   Enter: validate"
         echo "==============================================="
         echo ""
 
@@ -70,7 +70,7 @@ select_apps() {
 
         case "$key" in
             $'\x1b')
-                # Séquence de touche fléchée (ESC [ A/B)
+                # Arrow key sequence (ESC [ A/B)
                 read -s -n 1 key2
                 read -s -n 1 key3
                 if [ "$key2" = "[" ]; then
@@ -87,7 +87,7 @@ select_apps() {
                 fi
                 ;;
             " ")
-                # Espace : basculer l'application sélectionnée
+                # Space: toggle selected application
                 app="${_apps[$selected]}"
                 if [ "${_wants[$app]}" = true ]; then
                     _wants[$app]=false
@@ -96,14 +96,14 @@ select_apps() {
                 fi
                 ;;
             "")
-                # Entrée : valider
+                # Enter: confirm
                 break
                 ;;
         esac
     done
 
     echo ""
-    echo "✅ Sélection terminée."
+    echo "✅ Selection complete."
 }
 
 echo "==============================================="
@@ -124,7 +124,7 @@ fi
 # 2. Install Dependencies
 echo ""
 echo "📦 System Dependencies"
-if ask_yes_no "Auto-installer les outils système requis (tree, ripgrep, fd, zoxide, btop, bun, pnpm, gh) ?"; then
+if ask_yes_no "Auto-install required system tools (tree, ripgrep, fd, zoxide, btop, bun, pnpm, gh) ?"; then
     echo "  🔄 Detecting OS and installing packages..."
     if command -v apt-get &> /dev/null; then
         sudo apt-get update
@@ -189,7 +189,7 @@ fi
 # 3. Visuals & Fonts
 echo ""
 echo "🎨 Visuals & Fonts"
-if ask_yes_no "Auto-installer MesloLGS NF (Nerd Font pour les icônes) ?"; then
+if ask_yes_no "Auto-install MesloLGS NF (Nerd Font for icons) ?"; then
     echo "  📥 Downloading MesloLGS NF..."
     if [[ "$OSTYPE" == "darwin"* ]]; then
         FONT_DIR="$HOME/Library/Fonts"
@@ -231,22 +231,22 @@ echo "-----------------------------------------------"
 
 # 3.5. Git-crypt setup for encrypted secrets
 echo ""
-echo "🔐 Git-crypt — chiffrement des secrets"
+echo "🔐 Git-crypt — secret encryption"
 if command -v git-crypt &> /dev/null; then
-    # Vérifier si git-crypt est déjà initialisé dans ce dépôt
+    # Check if git-crypt is already initialized in this repository
     if git-crypt -C "$DOTFILES_DIR" status &>/dev/null; then
-        echo "  🔓 git-crypt déjà initialisé. Déverrouillage (entrez votre mot de passe secret)..."
-        git-crypt -C "$DOTFILES_DIR" unlock || echo "  ⚠️  Échec du déverrouillage. Vérifiez votre mot de passe."
+        echo "  🔓 git-crypt already initialized. Unlocking (enter your secret password)..."
+        git-crypt -C "$DOTFILES_DIR" unlock || echo "  ⚠️  Unlock failed. Check your password."
     elif [ -d "$DOTFILES_DIR/.git" ]; then
-        if ask_yes_no "Initialiser git-crypt avec un nouveau mot de passe secret ?"; then
+        if ask_yes_no "Initialize git-crypt with a new secret password ?"; then
             read -s -p "  Entrez le mot de passe secret pour git-crypt: " GITCRYPT_PASS
             echo ""
             echo "$GITCRYPT_PASS" | git-crypt -C "$DOTFILES_DIR" init -
-            echo "  ✅ git-crypt initialisé. Les fichiers *.secret et secrets/ sont maintenant chiffrés."
+            echo "  ✅ git-crypt initialized. *.secret files and secrets/ are now encrypted."
         fi
     fi
 else
-    echo "  ⚠️  git-crypt non installé. Les secrets *.secret ne seront pas déchiffrés."
+    echo "  ⚠️  git-crypt not installed. *.secret files will not be decrypted."
 fi
 
 echo "🚀 Applying configurations..."
@@ -260,37 +260,35 @@ for app in "nvim" "trunk" "lazygit" "lazydocker" "fish" "ghostty" "eslint"; do
     fi
 done
 
-# Apps with optional encrypted secrets (codex, claude, orca, antigravity, gh, brave)
-# On exclut les fichiers *.secret du stow (ils sont gérés séparément après git-crypt)
+# Apps with optional local secrets (codex, claude, orca, antigravity, gh, brave)
+# Secret files (*.secret) are NOT stored in this repository for security.
+# They must be provided locally by the user.
 for app in "codex" "claude" "orca" "antigravity" "gh" "brave"; do
     if [ "${wants[$app]}" = true ] && [ -d "$DOTFILES_DIR/stow/$app" ]; then
         echo ""
-        echo "🔐 Setting up $app (avec secrets chiffrés)..."
-        # Stow en ignorant les fichiers .secret
+        echo "🔐 Setting up $app (local secrets only)..."
+
+        # Stow non-secret config files only
         stow -t "$HOME" -d "$DOTFILES_DIR/stow" --ignore='\.secret$' "$app" || {
-            echo "⚠️  Stow a rencontré des conflits pour $app. Résolvez-les et relancez, ou utilisez stow --adopt."
+            echo "⚠️  Stow encountered conflicts for $app. Resolve them and re-run, or use stow --adopt."
         }
 
-        # Copier les secrets déchiffrés depuis le dépôt vers l'emplacement cible
-        _secret_files=$(find "$DOTFILES_DIR/stow/$app" -name "*.secret" -type f 2>/dev/null || true)
-        if [ -n "$_secret_files" ]; then
-            echo "  🔓 Installation des secrets pour $app (git-crypt doit être déverrouillé)..."
-            while IFS= read -r _sf; do
-                _target="$HOME/${_sf#$DOTFILES_DIR/stow/$app/}"
+        # Check for existing local secret files and back them up
+        _secret_targets=$(find "$DOTFILES_DIR/stow/$app" -name "*.secret" -type f 2>/dev/null || true)
+        if [ -n "$_secret_targets" ]; then
+            echo "  🔒 Secret templates found for $app (not committed to repo for security):"
+            while IFS= read -r _st; do
+                _target="$HOME/${_st#$DOTFILES_DIR/stow/$app/}"
                 _target="${_target%.secret}"
                 mkdir -p "$(dirname "$_target")"
                 if [ -e "$_target" ] && [ ! -L "$_target" ]; then
                     cp -a "$_target" "${_target}.bak.${CURRENT_DATE}"
-                    echo "  📦 Sauvegardé $_target -> ${_target}.bak.${CURRENT_DATE}"
+                    echo "  📦 Backed up existing $_target -> ${_target}.bak.${CURRENT_DATE}"
                 fi
-                if [ -f "$_sf" ]; then
-                    cp "$_sf" "$_target"
-                    chmod 600 "$_target"
-                    echo "  ✅ Secret installé: $_target"
-                else
-                    echo "  ⚠️  Fichier secret non déchiffré (git-crypt verrouillé): $_sf"
-                fi
-            done <<< "$_secret_files"
+                echo "  ⚠️  Please manually place your secret at: $_target (chmod 600 recommended)"
+            done <<< "$_secret_targets"
+        else
+            echo "  ✅ No secret templates for $app."
         fi
     fi
 done
@@ -322,7 +320,7 @@ if [ "${wants[zsh]}" = true ]; then
     # Clone ZSH Plugins
     echo ""
     echo "⚡ Setting up Zsh Plugins (Prezto, Autosuggestions, Syntax Highlighting)..."
-    if ask_yes_no "Auto-cloner les plugins Zsh requis ?"; then
+    if ask_yes_no "Auto-clone required Zsh plugins ?"; then
         update_or_clone() {
             local dir=$1
             local repo=$2
@@ -355,23 +353,23 @@ if [ "${wants[zsh]}" = true ]; then
 
     echo ""
     echo "🧩 ZSH Optional Modules"
-    if ask_yes_no "Activer les aliases Angular & Nx ?"; then
+    if ask_yes_no "Enable Angular & Nx aliases ?"; then
         [ -f "$DOTFILES_DIR/stow/zsh-optional/.angular_aliases.zsh" ] && ln -sf "$DOTFILES_DIR/stow/zsh-optional/.angular_aliases.zsh" "$HOME/.angular_aliases.zsh"
     fi
 
-    if ask_yes_no "Activer les aliases Docker ?"; then
+    if ask_yes_no "Enable Docker aliases ?"; then
         [ -f "$DOTFILES_DIR/stow/zsh-optional/.docker_aliases.zsh" ] && ln -sf "$DOTFILES_DIR/stow/zsh-optional/.docker_aliases.zsh" "$HOME/.docker_aliases.zsh"
     fi
 
-    if ask_yes_no "Activer les aliases Flutter ?"; then
+    if ask_yes_no "Enable Flutter aliases ?"; then
         [ -f "$DOTFILES_DIR/stow/zsh-optional/.flutter_aliases.zsh" ] && ln -sf "$DOTFILES_DIR/stow/zsh-optional/.flutter_aliases.zsh" "$HOME/.flutter_aliases.zsh"
     fi
 
-    if ask_yes_no "Activer les aliases NestJS & Prisma ?"; then
+    if ask_yes_no "Enable NestJS & Prisma aliases ?"; then
         [ -f "$DOTFILES_DIR/stow/zsh-optional/.nestjs_prisma_aliases.zsh" ] && ln -sf "$DOTFILES_DIR/stow/zsh-optional/.nestjs_prisma_aliases.zsh" "$HOME/.nestjs_prisma_aliases.zsh"
     fi
 
-    if ask_yes_no "Activer les aliases Git & GitHub CLI ?"; then
+    if ask_yes_no "Enable Git & GitHub CLI aliases ?"; then
         [ -f "$DOTFILES_DIR/stow/zsh-optional/.git_aliases.zsh" ] && ln -sf "$DOTFILES_DIR/stow/zsh-optional/.git_aliases.zsh" "$HOME/.git_aliases.zsh"
     fi
 fi
@@ -379,7 +377,7 @@ fi
 # 5. Skills Migration Tool (migrate_skills.py)
 echo ""
 echo "🤖 Skills Migration Tool (skill-list / skill-migrate / skill-sync)"
-if ask_yes_no "Installer migrate_skills.py dans ~/.local/share/thr-skill/scripts/ ?"; then
+if ask_yes_no "Install migrate_skills.py in ~/.local/share/thr-skill/scripts/ ?"; then
     mkdir -p "$HOME/.local/share/thr-skill/scripts"
     SKILL_SCRIPT_SRC=""
     for _candidate in \
