@@ -126,7 +126,7 @@ echo ""
 echo "-----------------------------------------------"
 
 declare -A wants
-apps=("nvim" "trunk" "lazygit" "lazydocker" "zsh" "fish" "ghostty" "eslint" "herdr")
+apps=("nvim" "trunk" "lazygit" "lazydocker" "zsh" "fish" "ghostty" "eslint" "herdr" "codex" "claude" "orca" "antigravity" "gh" "brave")
 
 for app in "${apps[@]}"; do
     read -p "  [?] Install $app ? [Y/n] " response
@@ -139,14 +139,71 @@ for app in "${apps[@]}"; do
 done
 
 echo "-----------------------------------------------"
+
+# 3.5. Git-crypt setup for encrypted secrets
+echo ""
+echo "🔐 Git-crypt — chiffrement des secrets"
+if command -v git-crypt &> /dev/null; then
+    # Vérifier si git-crypt est déjà initialisé dans ce dépôt
+    if git-crypt -C "$DOTFILES_DIR" status &>/dev/null; then
+        echo "  🔓 git-crypt déjà initialisé. Déverrouillage (entrez votre mot de passe secret)..."
+        git-crypt -C "$DOTFILES_DIR" unlock || echo "  ⚠️  Échec du déverrouillage. Vérifiez votre mot de passe."
+    elif [ -d "$DOTFILES_DIR/.git" ]; then
+        read -p "  [?] Initialiser git-crypt avec un nouveau mot de passe secret ? [Y/n] " ans_gitcrypt
+        if [[ ! "$ans_gitcrypt" =~ ^([nN][oO]|[nN])$ ]]; then
+            read -s -p "  Entrez le mot de passe secret pour git-crypt: " GITCRYPT_PASS
+            echo ""
+            echo "$GITCRYPT_PASS" | git-crypt -C "$DOTFILES_DIR" init -
+            echo "  ✅ git-crypt initialisé. Les fichiers *.secret et secrets/ sont maintenant chiffrés."
+        fi
+    fi
+else
+    echo "  ⚠️  git-crypt non installé. Les secrets *.secret ne seront pas déchiffrés."
+fi
+
 echo "🚀 Applying configurations..."
 
 mkdir -p "$CONFIG_DIR"
 
-# Standard Apps
+# Standard Apps (non-secret)
 for app in "nvim" "trunk" "lazygit" "lazydocker" "fish" "ghostty" "eslint"; do
     if [ "${wants[$app]}" = true ] && [ -d "$DOTFILES_DIR/stow/$app" ]; then
         stow_app "$app" "$HOME"
+    fi
+done
+
+# Apps with optional encrypted secrets (codex, claude, orca, antigravity, gh, brave)
+# On exclut les fichiers *.secret du stow (ils sont gérés séparément après git-crypt)
+for app in "codex" "claude" "orca" "antigravity" "gh" "brave"; do
+    if [ "${wants[$app]}" = true ] && [ -d "$DOTFILES_DIR/stow/$app" ]; then
+        echo ""
+        echo "🔐 Setting up $app (avec secrets chiffrés)..."
+        # Stow en ignorant les fichiers .secret
+        stow -t "$HOME" -d "$DOTFILES_DIR/stow" --ignore='\.secret$' "$app" || {
+            echo "⚠️  Stow a rencontré des conflits pour $app. Résolvez-les et relancez, ou utilisez stow --adopt."
+        }
+
+        # Copier les secrets déchiffrés depuis le dépôt vers l'emplacement cible
+        _secret_files=$(find "$DOTFILES_DIR/stow/$app" -name "*.secret" -type f 2>/dev/null || true)
+        if [ -n "$_secret_files" ]; then
+            echo "  🔓 Installation des secrets pour $app (git-crypt doit être déverrouillé)..."
+            while IFS= read -r _sf; do
+                _target="$HOME/${_sf#$DOTFILES_DIR/stow/$app/}"
+                _target="${_target%.secret}"
+                mkdir -p "$(dirname "$_target")"
+                if [ -e "$_target" ] && [ ! -L "$_target" ]; then
+                    cp -a "$_target" "${_target}.bak.${CURRENT_DATE}"
+                    echo "  📦 Sauvegardé $_target -> ${_target}.bak.${CURRENT_DATE}"
+                fi
+                if [ -f "$_sf" ]; then
+                    cp "$_sf" "$_target"
+                    chmod 600 "$_target"
+                    echo "  ✅ Secret installé: $_target"
+                else
+                    echo "  ⚠️  Fichier secret non déchiffré (git-crypt verrouillé): $_sf"
+                fi
+            done <<< "$_secret_files"
+        fi
     fi
 done
 

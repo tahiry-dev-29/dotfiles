@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "keybindings": {},
+  "platforms": {
+    "darwin": {},
+    "linux": {
+      "tab.newAgent": [
+        "Mod+Shift+N"
+      ],
+      "workspace.create": [
+        "Mod+Alt+N"
+      ],
+      "worktree.navigateDown": [
+        "Alt+ArrowDown"
+      ],
+      "worktree.navigateUp": [
+        "Alt+ArrowUp"
+      ],
+      "worktree.palette": [
+        "Mod+K"
+      ],
+      "workspace.openBoard": [
+        "Alt+Shift+W"
+      ],
+      "dashboard.toggle": [
+        "Alt+Shift+A"
+      ],
+      "view.tasks": [
+        "Alt+Shift+T"
+      ],
+      "terminal.splitDown": [
+        "Mod+Shift+ArrowDown"
+      ],
+      "terminal.splitRight": [
+        "Mod+Shift+D",
+        "Mod+Shift+ArrowRight"
+      ],
+      "browser.forward": [
+        "Mod+G"
+      ],
+      "tab.nextTerminal": [
+        "Mod+G"
+      ],
+      "tab.previousTerminal": [],
+      "app.settings": [
+        "Mod+Shift+S"
+      ],
+      "sidebar.sleepingWorkspaces.toggle": [
+        "Mod+H"
+      ],
+      "tab.rename": [
+        "Mod+Shift+R"
+      ],
+      "terminal.expandPane": [
+        "Mod+Shift+Z"
+      ],
+      "tab.openQuickCommandsMenu": [
+        "Mod+Q"
+      ],
+      "editor.markdownPreview": [
+        "Mod+Shift+P"
+      ],
+      "app.forceReload": []
+    },
+    "win32": {}
+  },
+  "migrations": {
+    "legacySettings": "done"
+  }
+}

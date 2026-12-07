@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "activeProfileId": "local-default",
+  "profiles": [
+    {
+      "id": "local-default",
+      "name": "Personal",
+      "avatar": {
+        "kind": "initials",
+        "initials": "P",
+        "color": "neutral"
+      },
+      "kind": "cloud-linked",
+      "createdAt": 1787377827594,
+      "updatedAt": 1796635192940,
+      "lastOpenedAt": 1796635192940,
+      "cloud": {
+        "cloudProfileId": "prof_9281bfc5-d3aa-4874-9730-ed9c8cf4c7ad",
+        "userId": "usr_7abbf1d8-c110-4e10-8a2c-57856e79c784",
+        "email": "tahirydev29@gmail.com",
+        "displayName": "Tanner tahiry",
+        "linkedAt": 1790760410691
+      }
+    }
+  ]
+}

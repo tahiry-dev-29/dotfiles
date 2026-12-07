@@ -1,0 +1,235 @@
+model = "gpt-6-luna"
+model_reasoning_effort = "low"
+service_tier = "fast"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+[projects."/home/tahiry"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/Projects/Angular/porfolio"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/Projects/Angular/dima-new"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/Projects/React/Agence_voyage"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/Projects/Angular/swift-shop-workspace/dima-new"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/dotfiles"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/Projects"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/Projects/Angular/swift-shop-workspace/swift-shop"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/Projects/Angular/portfolio-workspace/portfolio"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/.config/orca/rate-limit-pty-cwd"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/.agents"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/Documents/Codex/2026-09-07/build-x20"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/Projects/Angular/live-english-teacher-workspace/live-english-teacher"]
+trust_level = "trusted"
+
+[tui]
+status_line = [
+  "model-with-reasoning",
+  "run-state",
+  "project-name",
+  "git-branch",
+  "branch-changes",
+  "context-remaining",
+  "used-tokens",
+  "five-hour-limit",
+  "weekly-limit",
+  "task-progress",
+]
+status_line_use_colors = true
+pet = "codex"
+screen_reader_detection_done = true
+theme = "catppuccin-latte"
+
+[tui.model_availability_nux]
+"gpt-5.5" = 4
+"gpt-5.6-sol" = 4
+"gpt-6.1-sol" = 1
+
+[plugins."figma@openai-curated"]
+enabled = true
+
+[plugins."codex-app-tools@openai-bundled"]
+enabled = true
+
+[plugins."visualize@openai-bundled"]
+enabled = true
+
+[plugins."browser@openai-bundled"]
+enabled = true
+
+[plugins."unified-computer-use@openai-bundled"]
+enabled = true
+
+[notice]
+hide_rate_limit_model_nudge = true
+fast_default_opt_out = true
+
+[notice.model_migrations]
+"gpt-5.3-codex" = "gpt-5.4"
+
+[features]
+hooks = true
+terminal_resize_reflow = true
+goals = true
+memories = true
+
+[hooks.state]
+
+[hooks.state."/home/tahiry/.codex/hooks.json:session_start:0:0"]
+trusted_hash = "sha256:9d0faceb72ce2f2a20b3efc3808cb9d2201ed3adf10ba2983541b217d5bc04f5"
+
+[hooks.state."/home/tahiry/.codex/hooks.json:session_start:1:0"]
+trusted_hash = "sha256:b464c422d846179c90c5aec352eaf3b7c10855c546ba99e442cc024f45a44734"
+
+[hooks.state."/home/tahiry/.codex/hooks.json:user_prompt_submit:0:0"]
+trusted_hash = "sha256:766eda6f131ebfef32a59bed53802214f7029d9bcb0a51eda3a8db94ea92ef38"
+enabled = false
+
+[hooks.state."/home/tahiry/.codex/hooks.json:stop:0:0"]
+trusted_hash = "sha256:670aee534797cbf49cfe56b862e3202b7c2e3c806f0e1e8c57fb4198855b57a2"
+
+[hooks.state."/home/tahiry/.codex/hooks.json:interrupt:0:0"]
+trusted_hash = "sha256:e77133b57267e692e79200d6dbe1d7a54b7edde34240f329d5f37e42b06505c4"
+
+[hooks.state."/home/tahiry/.codex/hooks.json:pre_tool_use:0:0"]
+enabled = false
+trusted_hash = "sha256:4aac012a7118627f9a84e058c6da645f26db92e8b48618a8df15ad069a77dde6"
+
+[hooks.state."/home/tahiry/.codex/hooks.json:permission_request:0:0"]
+trusted_hash = "sha256:285fe67ee183d595bd583851d8059a805ac310b0ea4bd67d5d560f6cb18fc1a3"
+enabled = true
+
+[hooks.state."/home/tahiry/.codex/hooks.json:post_tool_use:0:0"]
+trusted_hash = "sha256:7815a9cc9fd329725aa0cbf8c85b0ff0ed8b208d2217926ed9164ad60466ed9f"
+enabled = true
+
+[hooks.state."/home/tahiry/.codex/hooks.json:subagent_start:0:0"]
+trusted_hash = "sha256:d9c833a7ddd9a6fe4d7859066949744088d6990efaa8229090ba27fb3e7e4060"
+
+[hooks.state."/home/tahiry/.codex/hooks.json:subagent_stop:0:0"]
+trusted_hash = "sha256:3c437d5194f71ce735cdb6ff6d0d73c2614e4b82669f9ef69f370de857370903"
+
+[hooks.state."ponytail@ponytail:hooks/claude-codex-hooks.json:session_start:0:0"]
+trusted_hash = "sha256:defea43402fc8edba23234c694a1117cf80efc2da38968a40a1004cd9d63f725"
+trusted_content_hash = "sha256:3a53cbb14beafa2b53a7856d50dc67f5c9431da4d4ae58578a34c3902712d1da"
+
+[hooks.state."ponytail@ponytail:hooks/claude-codex-hooks.json:user_prompt_submit:0:0"]
+trusted_hash = "sha256:5aa5ec474e0bb546f207794993b37fdf7507e54a64e09216be164c5b7b42a197"
+trusted_content_hash = "sha256:3a53cbb14beafa2b53a7856d50dc67f5c9431da4d4ae58578a34c3902712d1da"
+
+[hooks.state."ponytail@ponytail:hooks/claude-codex-hooks.json:subagent_start:0:0"]
+trusted_hash = "sha256:5b2c1dfa8c7ecc5e8881c8e69479f65d46ed727e0bc5b8e7b4553cee9e5c3daf"
+trusted_content_hash = "sha256:3a53cbb14beafa2b53a7856d50dc67f5c9431da4d4ae58578a34c3902712d1da"
+
+[desktop]
+followUpQueueMode = "steer"
+external-agent-import-sync-enabled = true
+conversationDetailMode = "STEPS_PROSE"
+ambient-suggestions-enabled = true
+defaultTerminalLocation = "bottom"
+preventSleepWhileRunning = true
+show-context-window-usage = true
+appearanceLightCodeThemeId = "codex"
+worktree-upstream-refresh-mode = "best-effort"
+avatar-overlay-mascot-width-px = 109
+appearanceTheme = "system"
+usePointerCursors = true
+
+[desktop.external-agent-import-sync-item-types]
+SESSIONS = false
+SKILLS = "original"
+
+[desktop.appearanceLightChromeTheme]
+accent = "#0169cc"
+accentSource = "chatgpt"
+contrast = 45
+ink = "#0d0d0d"
+opaqueWindows = false
+surface = "#ffffff"
+
+[desktop.appearanceLightChromeTheme.fonts]
+code = '"SFMono-Regular"'
+
+[desktop.appearanceLightChromeTheme.semanticColors]
+diffAdded = "#00a240"
+diffRemoved = "#e02e2a"
+skill = "#751ed9"
+
+[marketplaces.openai-bundled]
+source_type = "local"
+source = "/home/tahiry/.codex/.tmp/bundled-marketplaces/openai-bundled"
+
+[mcp_servers.node_repl]
+args = []
+command = "/usr/lib/chatgpt/resources/cua_node/bin/node_repl"
+startup_timeout_sec = 120
+
+[mcp_servers.node_repl.env]
+NODE_REPL_NATIVE_PIPE_CONNECT_TIMEOUT_MS = "1000"
+NODE_REPL_NODE_MODULE_DIRS = "/usr/lib/chatgpt/resources/cua_node/lib/node_modules"
+NODE_REPL_NODE_PATH = "/usr/lib/chatgpt/resources/cua_node/bin/node"
+NODE_REPL_TRUSTED_CODE_PATHS = "/home/tahiry/.codex:/usr/lib/chatgpt/resources/cua_node/lib/node_modules"
+CODEX_HOME = "/home/tahiry/.codex"
+BROWSER_USE_AVAILABLE_BACKENDS = "chrome,iab"
+BROWSER_USE_TINYSKY_ENABLED = "1"
+NODE_REPL_INSTRUCTIONS_USE_CASE_BROWSER = ""
+NODE_REPL_INSTRUCTIONS_USE_CASE_CHROME = ""
+BROWSER_USE_CODEX_APP_BUILD_FLAVOR = "prod"
+BROWSER_USE_CODEX_APP_VERSION = "26.915.31029"
+NODE_REPL_TRUSTED_SERVICES = '{"browser":"/home/tahiry/.codex/plugins/cache/openai-bundled/browser/26.915.31029/scripts/browser-service.mjs"}'
+CODEX_CLI_PATH = "/usr/lib/chatgpt/resources/codex"
+
+[memories]
+generate_memories = true
+use_memories = true
+
+[projects."/home/tahiry/Projects/Next/gestion-benevole"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/.agents/skills/.archived/thr-skills-inventory/thr-skills"]
+trust_level = "trusted"
+
+[marketplaces.ponytail]
+source_type = "git"
+source = "https://github.com/DietrichGebert/ponytail.git"
+
+[plugins."ponytail@ponytail"]
+enabled = true
+
+[projects."/home/tahiry/Projects/Kotlin/keyora"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/Projects/Kotlin/standardDay"]
+trust_level = "trusted"
+
+[projects."/home/tahiry/Projects/NestJS/authentification-work-space/authentification"]
+trust_level = "trusted"
+
+[[hooks.PreToolUse]]
+matcher = "^Bash$"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "/usr/bin/env node \"$HOME/.codex/hooks/command-deny-list.ts\""
+timeout = 5
+statusMessage = "Checking command safety"
