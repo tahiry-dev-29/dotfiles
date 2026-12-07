@@ -52,61 +52,171 @@ sys-clean() {
 }
 
 
-unalias ports 2>/dev/null
-function ports() {
-  echo "📡 Open Ports:"
-  echo "╔══════╦═══════╦══════════════════════════╦═════════════════════╗"
-  printf "║ %-4s ║ %-5s ║ %-24s ║ %-19s ║\n" "Port" "Proto" "Program" "Local Address"
-  echo "╠══════╬═══════╬══════════════════════════╬═════════════════════╣"
-  local _p_port _p_prog
-  netstat -tulnp 2>/dev/null | awk 'NR>2 {print $1, $4, $7}' | while read -r proto addr prog_info; do
-    _p_port="${addr##*:}"
-    _p_prog="${prog_info#*/}"
-    if [[ "$_p_prog" == "-" || -z "$_p_prog" ]]; then _p_prog="N/A (needs sudo)"; fi
-    if [[ "$_p_port" != "" && "$_p_port" =~ ^[0-9]+$ ]]; then
-      printf "║ %-4s ║ %-5s ║ %-24s ║ %-19s ║\n" "$_p_port" "$proto" "${_p_prog:0:24}" "${addr:0:19}"
-    fi
-  done
-  echo "╚══════╩═══════╩══════════════════════════╩═════════════════════╝"
+# ==============================================================================
+# 🔌 PORTS & DEV-STATUS — Data layer + fzf TUI
+# ==============================================================================
+# Architecture:
+#   system discovery → parser/normalizer → structured model → fzf selector
+#
+# Public API:
+#   ports        – fuzzy multi-select over listening ports
+#   dev-status   – fuzzy multi-select over dev servers/services
+
+# ── Data layer ────────────────────────────────────────────────────────────────
+
+# discover_ports: emit one normalized line per listening TCP/UDP port.
+# Output columns (TAB-separated): port  proto  address  process
+# Never emits raw lsof/ss/netstat output; always structured.
+_discover_ports() {
+  # Try ss first (iproute2, most Linux), fall back to netstat (net-tools / macOS).
+  if command -v ss >/dev/null 2>&1; then
+    ss -tulnp 2>/dev/null \
+      | awk 'NR>1 {
+          proto=$1; addr=$5; proc=$7
+          port=addr; sub(/.*:/, "", port)
+          # ss process field: users:(("name",pid=N,fd=M)) — extract name via index
+          name="?"
+          if (index(proc, "((") > 0) {
+            s = substr(proc, index(proc, "((") + 3)
+            n = index(s, "\"")
+            if (n > 0) name = substr(s, 1, n - 1)
+          }
+          if (port ~ /^[0-9]+$/) printf "%s\t%s\t%s\t%s\n", port, proto, addr, name
+        }'
+  elif command -v netstat >/dev/null 2>&1; then
+    netstat -tulnp 2>/dev/null \
+      | awk 'NR>2 {
+          proto=$1; addr=$4; proc=$7
+          port=addr; sub(/.*:/, "", port)
+          name=proc; sub(/^[0-9]*\//, "", name)
+          if (name == "" || name == "-") name = "?"
+          if (port ~ /^[0-9]+$/) printf "%s\t%s\t%s\t%s\n", port, proto, addr, name
+        }'
+  else
+    return 1
+  fi
 }
+
+# normalize_port: map a raw process name to a friendly dev-service label when known.
+_normalize_port() {
+  local proc="$1"
+  case "${proc:l}" in           # :l = lowercase in zsh
+    node|bun)       echo "Node/Bun"    ;;
+    python*|uvicorn) echo "Python"     ;;
+    ruby|puma)      echo "Ruby"        ;;
+    postgres|postmaster) echo "PostgreSQL" ;;
+    mysqld)         echo "MySQL"       ;;
+    mongod)         echo "MongoDB"     ;;
+    redis-server)   echo "Redis"       ;;
+    nginx)          echo "Nginx"       ;;
+    apache2|httpd)  echo "Apache"      ;;
+    docker*)        echo "Docker"      ;;
+    java)           echo "Java"        ;;
+    *)              echo "$proc"       ;;
+  esac
+}
+
+# render_port_item: emit one display line for fzf from a structured port row.
+# Input: port  proto  address  process  (TAB-sep)
+# Output (TAB-sep): display-label  port  proto  process  address
+_render_port_item() {
+  local port="$1" proto="$2" addr="$3" proc="$4"
+  local label
+  label=$(_normalize_port "$proc")
+  # Display: port(5) service(16) proto(5) address(20)
+  printf "%-5s  %-16s  %-5s  %s\t%s\t%s\t%s\t%s\n" \
+    "$port" "$label" "$proto" "${addr:0:20}" \
+    "$port" "$proto" "$proc" "$addr"
+}
+
+# discover_dev_servers: emit one structured line per known dev service.
+# Output columns (TAB-sep): name  port  state
+_discover_dev_servers() {
+  local -a services=(
+    "PostgreSQL:postgresql:5432"
+    "MySQL:mysql:3306"
+    "MongoDB:mongod:27017"
+    "Redis:redis-server:6379"
+    "Docker:docker:0"
+  )
+  local entry name unit port state pid proc
+  for entry in "${services[@]}"; do
+    name="${entry%%:*}"; rest="${entry#*:}"; unit="${rest%%:*}"; port="${rest#*:}"
+    # Check service state via systemctl (Linux) or port occupancy (macOS/WSL).
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$unit" 2>/dev/null; then
+      state="running"
+    elif [[ "$port" != "0" ]] && fuser "${port}/tcp" >/dev/null 2>&1; then
+      state="running"
+    else
+      state="stopped"
+    fi
+    printf "%s\t%s\t%s\n" "$name" "$port" "$state"
+  done
+
+  # Dev ports range — dynamic processes (NestJS, Angular, Vite, etc.)
+  local -a dev_ports=(3000 3001 4200 5173 8080 8000)
+  local -A seen_ports=()
+  for port in "${dev_ports[@]}"; do
+    pid=$(fuser "${port}/tcp" 2>/dev/null | awk '{print $1}')
+    [[ -z "$pid" ]] && continue
+    [[ -n "${seen_ports[$port]}" ]] && continue
+    seen_ports[$port]=1
+    proc=$(ps -p "$pid" -o comm= 2>/dev/null | head -1)
+    [[ -z "$proc" ]] && proc="?"
+    name=$(_normalize_port "$proc")
+    # Guess label from port
+    case "$port" in
+      3000) label="${name:-NestJS}" ;;
+      4200) label="${name:-Angular}" ;;
+      5173) label="${name:-Vite}" ;;
+      8080|8000) label="${name:-HTTP}" ;;
+      *) label="$name" ;;
+    esac
+    printf "%s\t%s\t%s\n" "$label" "$port" "running"
+  done
+}
+
+# normalize_server: map state string to a padded status badge.
+_normalize_server() {
+  case "$1" in
+    running) echo "● running" ;;
+    stopped) echo "○ stopped" ;;
+    *)       echo "? unknown"  ;;
+  esac
+}
+
+# render_server_item: emit one display line for fzf from a structured server row.
+# Input: name  port  state  (TAB-sep)
+# Output (TAB-sep): display-label  name  port  state
+_render_server_item() {
+  local name="$1" port="$2" state="$3"
+  local badge
+  badge=$(_normalize_server "$state")
+  # Display: name(14) port(6) badge(12)
+  printf "%-14s  %-6s  %s\t%s\t%s\t%s\n" \
+    "$name" "$port" "$badge" \
+    "$name" "$port" "$state"
+}
+
+# ── Public commands ───────────────────────────────────────────────────────────
 
 unalias dev-status 2>/dev/null
 function dev-status() {
-  echo ""
-  echo "╔════════════════════════════════════════╗"
-  echo "║         Dev Stack Status               ║"
-  echo "╠═════════════╦══════════╦══════════════╣"
-  printf "║ %-11s ║ %-8s ║ %-12s ║\n" "Service" "Status" "Port"
-  echo "╠═════════════╬══════════╬══════════════╣"
-  _svc_row() {
-    local name="$1" unit="$2" port="$3"
-    local svc_status
-    if systemctl is-active --quiet "$unit" 2>/dev/null; then
-      svc_status="✅ active"
-    else
-      svc_status="❌ stopped"
-    fi
-    printf "║ %-11s ║ %-8s ║ %-12s ║\n" "$name" "$svc_status" "$port"
-  }
-  _svc_row "PostgreSQL" "postgresql" "5432"
-  _svc_row "MySQL" "mysql" "3306"
-  _svc_row "MongoDB" "mongod" "27017"
-  _svc_row "Docker" "docker" "daemon"
-  _svc_row "Redis" "redis-server" "6379"
-  echo "╠═════════════╩══════════╩══════════════╣"
-  echo "║    Active Ports (dev range)           ║"
-  echo "╠═══════════════════════════════════════╣"
-  local _ds_pid _ds_prog
-  for port in 3000 4200 8080 5173 3001; do
-    _ds_pid=$(fuser "$port/tcp" 2>/dev/null | awk '{print $1}')
-    if [[ -n "$_ds_pid" ]]; then
-      _ds_prog=$(ps -p "$_ds_pid" -o comm= 2>/dev/null | head -n 1)
-      if [[ -z "$_ds_prog" ]]; then _ds_prog="?"; fi
-      printf "║  ✅ %-5s → PID %-6s %-15s ║\n" ":$port" "$_ds_pid" "($_ds_prog)"
-    fi
-  done
-  echo "╚═══════════════════════════════════════╝"
-  echo ""
+  emulate -L zsh
+  local py_script="$HOME/dotfiles/scripts/dev_status.py"
+  if [[ -f "$py_script" ]] && command -v python3 >/dev/null 2>&1; then
+    python3 "$py_script" "$@"
+    return $?
+  fi
+  echo "❌ Python 3 or $py_script not found."
+  return 1
+}
+
+unalias ports 2>/dev/null
+function ports() {
+  emulate -L zsh
+  # Section 18: thin shortcut to the Ports tab of dev-status
+  dev-status --tab ports "$@"
 }
 
 # 📋 CLIPBOARD HISTORY (Wayland — wl-clipboard)
@@ -337,116 +447,6 @@ dot-health() {
   done
   echo "╚══════════════════════════════════════════╝"
   echo ""
-}
-
-wt-new() {
-  if [[ $# -lt 2 ]]; then
-    echo "Usage: wt-new <worktree-path> <branch-name> [base-branch]"
-    echo "  e.g. wt-new ../myapp-feature-auth feature/auth main"
-    return 1
-  fi
-  local wt_path="$1"
-  local branch="$2"
-  local base="${3:-main}"
-  local src_root
-  src_root=$(git rev-parse --show-toplevel 2>/dev/null)
-  if [[ -z "$src_root" ]]; then
-    echo "❌ Not inside a git repository."
-    return 1
-  fi
-  echo ""
-  echo "╔══════════════════════════════════════════╗"
-  echo "║       🌿 Git Worktree Auto-Setup         ║"
-  echo "╠══════════════════════════════════════════╣"
-  printf "║  Path   : %-31s║\n" "$wt_path"
-  printf "║  Branch : %-31s║\n" "$branch"
-  printf "║  Base   : %-31s║\n" "$base"
-  echo "╚══════════════════════════════════════════╝"
-  read -q "REPLY?  [?] Confirm creation? [y/N] "
-  echo ""
-  if [[ "$REPLY" != "y" ]]; then
-    echo "⏭️  Aborted."
-    return 0
-  fi
-  echo "🌿 Creating worktree → $wt_path on branch: $branch"
-  git worktree add "$wt_path" -b "$branch" "$base" || {
-    echo "❌ Worktree creation failed."
-    return 1
-  }
-  echo "✅ Worktree created."
-  local wt_path_abs
-  wt_path_abs=$(realpath -m "$wt_path")
-  local envs_copied=0
-  while IFS= read -r -d '' env_file; do
-    local rel
-    rel=$(realpath --relative-to="$src_root" "$env_file")
-    local dest="$wt_path_abs/$rel"
-    mkdir -p "$(dirname "$dest")"
-    cp "$env_file" "$dest"
-    echo "📋 Copied: $rel"
-    envs_copied=$((envs_copied + 1))
-  done < <(find "$src_root" -maxdepth 4 -name '.env' -not -path '*/node_modules/*' -print0 2>/dev/null)
-  echo "✅ $envs_copied .env file(s) copied."
-  if [[ -f "$wt_path/pnpm-lock.yaml" ]] || [[ -f "$wt_path/package.json" ]]; then
-    echo "📦 Running pnpm install in $wt_path..."
-    (cd "$wt_path" && pnpm install) && echo "✅ pnpm install complete." || echo "⚠️  pnpm install had issues — check output."
-  fi
-  echo ""
-  echo "🚀 Worktree ready! cd into it with:"
-  echo "   cd $wt_path"
-  echo ""
-}
-
-# ==============================================================================
-# 🔐 WT-ENV — Copy .env files between the main checkout and worktrees
-# ==============================================================================
-# Thin, friendly wrapper over `git-worktree-auto.sh env` (alias: gwt-env).
-# The worktree roots are auto-detected from the .git config:
-#   • in a linked worktree → copies main → this worktree
-#   • in the main checkout → opens fzf to pick the target worktree(s)
-# The heavy lifting (fzf picker, edit-distance typo hints, copy core) lives in
-# the script so the bash/zsh entrypoints stay in sync.
-#
-# Usage:
-#   wt-env                 auto-detect the direction
-#   wt-env up [target...]  main → worktree(s)      (fzf if no target)
-#   wt-env down [src...]   worktree → current root  (fzf if no src)
-#   wt-env sync <src> <dst>  worktree → worktree
-#   wt-env list            inspect worktrees and their .env* count
-#
-# Any other flag is forwarded as-is (-i, -s, -f, -n, --deep, -y, --help).
-wt-env() {
-  emulate -L zsh
-  local script="$HOME/dotfiles/scripts/git-worktree-auto.sh"
-
-  if [[ ! -f "$script" ]]; then
-    echo "❌ $script not found"
-    return 1
-  fi
-
-  if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
-    echo "❌ Not inside a git repository — cd to a project first."
-    return 1
-  fi
-
-  # Bare call: let the script infer the direction from the current worktree.
-  if [[ $# -eq 0 ]]; then
-    bash "$script" env
-    return $?
-  fi
-
-  # Help / no-arg-safe: delegate so there is a single source of truth.
-  case "$1" in
-    -h|--help|help) bash "$script" env --help; return $? ;;
-  esac
-
-  case "$1" in
-    up)    shift; bash "$script" env to   "$@" ;;
-    down)  shift; bash "$script" env from "$@" ;;
-    sync)  shift; bash "$script" env sync "$@" ;;
-    list)  shift; bash "$script" env list "$@" ;;
-    *)         bash "$script" env "$@" ;;
-  esac
 }
 
 # ==============================================================================
@@ -927,7 +927,7 @@ brs() {
   i=0
   failed=0
 
-  while IFS= read -r line; do
+  while IFS= read -r -u 3 line; do
     [[ -z "$line" ]] && continue
     (( i++ ))
     unset name script cmd pm_sel dir_sel
@@ -940,7 +940,7 @@ brs() {
     if ! pushd "$dir_sel" >/dev/null 2>&1; then
       echo "❌ Directory not found: $dir_sel"; (( failed++ )); continue
     fi
-    "$pm_sel" run "$script"
+    "$pm_sel" run "$script" < /dev/tty
     if (( $? != 0 )); then
       (( failed++ ))
       echo "❌ Failed: [$name] $script"
@@ -951,7 +951,7 @@ brs() {
       fi
     fi
     popd >/dev/null
-  done <<< "$choice"
+  done 3<<< "$choice"
 
   echo ""
   if (( failed > 0 )); then

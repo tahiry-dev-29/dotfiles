@@ -23,14 +23,6 @@ alias glog="git log --oneline --graph --decorate --color"
 alias gloga="git log --oneline --graph --decorate --all --color"
 alias glogp='git log --pretty=format:"%C(yellow)%h%Creset %C(blue)%an%Creset %C(green)%ar%Creset %s"'
 
-# Smart Branch Manager: no args launches TUI, otherwise standard git branch
-gb() {
-  if [[ $# -eq 0 ]]; then
-    bash "$HOME/dotfiles/scripts/gb"
-  else
-    git branch "$@"
-  fi
-}
 alias gba='git branch -a'
 alias gbd='git branch -d'
 alias gbD='git branch -D'
@@ -63,33 +55,10 @@ alias grss1='git reset --soft HEAD~1' # undo last commit (keep changes)
 alias gtag='git tag'
 alias gtagp='git push origin --tags'
 
-# Smart Worktree Manager: no args launches TUI, otherwise dispatches to gwt CLI
-gwt() {
-  if [[ $# -eq 0 ]]; then
-    bash "$HOME/dotfiles/scripts/gwt"
-  else
-    bash "$HOME/dotfiles/scripts/gwt" "$@"
-  fi
-}
 alias gwta='git worktree add'
 alias gwtb='git worktree add -b'
 alias gwtl='git worktree list'
 alias gwtr='git worktree remove'
-
-# Automated worktree workflow script (Task #11)
-alias gwt-help='echo "🌿 Git Worktree Auto — help" && bash ~/dotfiles/scripts/git-worktree-auto.sh'
-alias gwt-new='bash ~/dotfiles/scripts/git-worktree-auto.sh create'
-alias gwt-list='bash ~/dotfiles/scripts/git-worktree-auto.sh list'
-alias gwt-rm='bash ~/dotfiles/scripts/git-worktree-auto.sh remove'
-alias gwt-pr='bash ~/dotfiles/scripts/git-worktree-auto.sh pr-flow'
-alias gwt-clean='bash ~/dotfiles/scripts/git-worktree-auto.sh cleanup'
-
-# .env sync across worktrees (fzf picker, same UX as `brs`)
-alias gwt-env='bash ~/dotfiles/scripts/git-worktree-auto.sh env'
-alias gwt-env-up='bash ~/dotfiles/scripts/git-worktree-auto.sh env to'        # main → worktree(s)
-alias gwt-env-down='bash ~/dotfiles/scripts/git-worktree-auto.sh env from'    # worktree → $PWD
-alias gwt-env-sync='bash ~/dotfiles/scripts/git-worktree-auto.sh env sync'    # worktree → worktree
-alias gwt-env-list='bash ~/dotfiles/scripts/git-worktree-auto.sh env list'    # inspect only
 
 # Find who wrote what
 gwho() { git log --follow -p -- $1; }

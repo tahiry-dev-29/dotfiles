@@ -28,22 +28,10 @@ command = "sh $HOME/.config/herdr/bin/command-palette.sh"
 description = "command palette"
 
 [[keys.command]]
-key = "prefix+shift+b"
-type = "shell"
-command = "sh $HOME/.config/herdr/bin/open-terminal-browser.sh"
-description = "terminal browser (new tab)"
-
-[[keys.command]]
 key = "prefix+shift+m"
 type = "popup"
 command = "herdr plugin action invoke quick-start --plugin herdr-mobile-relay.events"
 description = "mobile relay quick start"
-
-[[keys.command]]
-key = "prefix+shift+g"
-type = "plugin_action"
-command = "gwt-worktree.manager"
-description = "gwt: manage worktrees (fzf)"
 
 [experimental]
 kitty_graphics = true

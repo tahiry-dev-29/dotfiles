@@ -9,7 +9,7 @@ pkg_detect() {
   local pkg_json="$dir/package.json"
 
   if [[ ! -f "$pkg_json" ]]; then
-    printf 'none\t\tno package.json found\n'
+    printf 'none\t-\tno package.json found\n'
     return 0
   fi
 
@@ -37,12 +37,7 @@ pkg_detect() {
       _pkg_resolve_command "$pm_name" "warning: multiple lockfiles, resolved via packageManager field ($pm_field)"
       return 0
     else
-      # If pnpm-lock is present along with package-lock, prioritize pnpm or warn
-      if (( has_pnpm == 1 )); then
-        _pkg_resolve_command "pnpm" "warning: conflicting lockfiles (pnpm-lock.yaml selected)"
-      else
-        _pkg_resolve_command "npm" "warning: conflicting lockfiles (package-lock.json selected)"
-      fi
+      printf 'conflict\t-\tconflicting lockfiles; packageManager must select one explicitly\n'
       return 0
     fi
   fi
@@ -63,7 +58,7 @@ pkg_detect() {
   elif (( has_bun == 1 )); then
     _pkg_resolve_command "bun" "ok"
   else
-    printf 'none\t\tpackage.json present but no lockfile found\n'
+      printf 'none\t-\tpackage.json present but no lockfile found\n'
   fi
 }
 
@@ -76,7 +71,7 @@ _pkg_resolve_command() {
     npm)  printf 'npm\tnpm ci\t%s\n' "$note" ;;
     yarn) printf 'yarn\tyarn install --immutable\t%s\n' "$note" ;;
     bun)  printf 'bun\tbun install --frozen-lockfile\t%s\n' "$note" ;;
-    *)    printf '%s\t%s install\t%s\n' "$pm" "$pm" "$note" ;;
+    *)    printf '%s\t-\tunsupported packageManager value: %s\n' "$pm" "$pm" ;;
   esac
 }
 
@@ -90,7 +85,15 @@ pkg_install_frozen() {
   local pm cmd_str note
   IFS=$'\t' read -r pm cmd_str note <<<"$detect_out"
 
-  if [[ "$pm" == "none" || -z "$cmd_str" ]]; then
+  if [[ "$pm" == "conflict" ]]; then
+    log_err "$note"
+    return 2
+  fi
+  if [[ "$cmd_str" == "-" && "$pm" != "none" ]]; then
+    log_err "$note"
+    return 2
+  fi
+  if [[ "$pm" == "none" || "$cmd_str" == "-" || -z "$cmd_str" ]]; then
     log_info "No supported package manager / lockfile in $dir. Skipping install."
     return 0
   fi
@@ -112,7 +115,7 @@ pkg_install_frozen() {
       npm)  npm ci ;;
       yarn) yarn install --immutable ;;
       bun)  bun install --frozen-lockfile ;;
-      *)    $cmd_str ;;
+      *)    return 2 ;;
     esac
   ) || exit_code=$?
 

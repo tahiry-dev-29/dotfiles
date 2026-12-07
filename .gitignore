@@ -2,5 +2,9 @@
 .DS_Store
 *~
 
+# Ignore Python caches
+__pycache__/
+*.pyc
+
 # Ignore backup folders created by install.sh
 .dotfiles_backup_*

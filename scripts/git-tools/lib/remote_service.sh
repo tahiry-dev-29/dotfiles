@@ -28,7 +28,7 @@ remote_track_and_switch() {
   local local_branch="${remote_ref#*/}"
 
   if git -C "$root" show-ref --verify --quiet "refs/heads/$local_branch" 2>/dev/null; then
-    exec_git "$root" switch "$local_branch"
+    exec_git "$root" switch -- "$local_branch"
   else
     exec_git "$root" switch --track "$remote_ref"
   fi
