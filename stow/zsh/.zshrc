@@ -2,6 +2,9 @@
 # CONFIGURATION ZSH PRO 2026 - TAHIRY (Architect Edition)
 # ==============================================================================
 
+# Suppress Powerlevel10k instant prompt console I/O warning — must be set BEFORE instant prompt is sourced
+typeset -g POWERLEVEL9K_INSTANT_PROMPT=quiet
+
 # 1. INSTANT PROMPT (Speed ⚡)
 if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
@@ -50,7 +53,7 @@ _nvm_auto_use() {
   fi
 }
 add-zsh-hook chpwd _nvm_auto_use
-_nvm_auto_use  # run once on shell startup
+_nvm_auto_use >/dev/null 2>&1  # run once on shell startup (suppress output)
 
 # PNPM
 export PNPM_HOME="$HOME/.local/share/pnpm"
@@ -101,12 +104,12 @@ setopt SHARE_HISTORY
 # 11. LOCAL OVERRIDES (Private configs)
 [[ -f ~/.zsh_local ]] && source ~/.zsh_local
 
-# opencode
-[[ -d "$HOME/.opencode/bin" ]] && export PATH="$HOME/.opencode/bin:$PATH"
-
 # Google Cloud SDK (optional — only loaded if installed)
 [[ -f "$HOME/google-cloud-sdk/path.zsh.inc" ]] && source "$HOME/google-cloud-sdk/path.zsh.inc"
 [[ -f "$HOME/google-cloud-sdk/completion.zsh.inc" ]] && source "$HOME/google-cloud-sdk/completion.zsh.inc"
+
+# opencode
+[[ -d "$HOME/.opencode/bin" ]] && export PATH="$HOME/.opencode/bin:$PATH"
 
 # supercode
 [[ -d "$HOME/.supercode/bin" ]] && export PATH="$HOME/.supercode/bin:$PATH"
@@ -118,3 +121,9 @@ setopt SHARE_HISTORY
 
 # mimocode
 export PATH=/home/tahiry/.mimocode/bin:$PATH
+
+# Added by cua-driver-rs installer — see https://github.com/trycua/cua
+export PATH="/home/tahiry/.local/bin:$PATH"
+
+# Added by cua-driver-rs installer — see https://github.com/trycua/cua
+export PATH="/home/tahiry/.local/bin:$PATH"

@@ -179,7 +179,7 @@ alias pwhy='pnpm why'                 # why is this package installed?
 # 4. AI & LLM 🤖
 # ══════════════════════════════════════════════════════════════════════════════
 alias gpt='codex --ask-for-approval never --sandbox danger-full-access'
-alias oc='opencode --auto'                             # opencode en mode yolo (auto-approve)
+alias oc='opencode2 --auto'                             # opencode en mode yolo (auto-approve)
 # Locate migrate_skills.py — dynamic resolution, works on any OS/user.
 # Priority: 1) $THR_SKILL_SCRIPT env var  2) stable install locations  3) auto-discover
 _find_migrate_script() {
@@ -250,7 +250,7 @@ alias hdr='herdr'
 # ══════════════════════════════════════════════════════════════════════════════
 # 5. UTILS & PRODUCTIVITY 🌳
 # ══════════════════════════════════════════════════════════════════════════════
-alias tree-pro='tree -L 10 -I "node_modules|build|dist|.dart_tool|.git|docs|ios|android|.next|.nx|.angular|coverage"'
+alias tree-pro='tree -L 10 -I "node_modules|build|dist|.dart_tool|.git|docs|ios|android|.next|.nx|.angular|coverage|vendor|storage|cache|.phpunit.cache"'
 alias tree-src='tree -L 5 -I "node_modules|build|dist|.dart_tool|.git" --dirsfirst'
 
 # Network
@@ -304,6 +304,16 @@ dotenv-show() { echo "📄 Showing env variables from ${1:-.env}:"; cat ${1:-.en
 
 # Reload config without losing session
 alias reload-safe='exec zsh'
+
+# Launch the Git review dashboard from the dotfiles checkout.
+githr() {
+  local githr_bin="$HOME/dotfiles/scripts/githr"
+  if [[ ! -x "$githr_bin" ]]; then
+    print -u2 "githr: executable not found at $githr_bin"
+    return 127
+  fi
+  "$githr_bin" "$@"
+}
 
 # ==============================================================================
 # 🧩 OPTIONAL MODULES (Sourced if enabled during installation)

@@ -10,8 +10,8 @@ import subprocess
 import os
 import re
 from typing import List, Dict, Any, Optional
-from dev_status_process import validate_pid, terminate_process_safely, validate_port, get_pid_resources
-from dev_status_ports import get_project_for_pid, inspect_package_json, detect_real_dev_service
+from .process import validate_pid, terminate_process_safely, validate_port, get_pid_resources
+from .ports import get_project_for_pid, inspect_package_json, detect_real_dev_service
 
 DEV_PORTS_MAP = [
     3000, 3001, 3002, 4200, 5173, 5174, 5555, 8000, 8080

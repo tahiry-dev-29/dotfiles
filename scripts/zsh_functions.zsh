@@ -449,116 +449,6 @@ dot-health() {
   echo ""
 }
 
-wt-new() {
-  if [[ $# -lt 2 ]]; then
-    echo "Usage: wt-new <worktree-path> <branch-name> [base-branch]"
-    echo "  e.g. wt-new ../myapp-feature-auth feature/auth main"
-    return 1
-  fi
-  local wt_path="$1"
-  local branch="$2"
-  local base="${3:-main}"
-  local src_root
-  src_root=$(git rev-parse --show-toplevel 2>/dev/null)
-  if [[ -z "$src_root" ]]; then
-    echo "❌ Not inside a git repository."
-    return 1
-  fi
-  echo ""
-  echo "╔══════════════════════════════════════════╗"
-  echo "║       🌿 Git Worktree Auto-Setup         ║"
-  echo "╠══════════════════════════════════════════╣"
-  printf "║  Path   : %-31s║\n" "$wt_path"
-  printf "║  Branch : %-31s║\n" "$branch"
-  printf "║  Base   : %-31s║\n" "$base"
-  echo "╚══════════════════════════════════════════╝"
-  read -q "REPLY?  [?] Confirm creation? [y/N] "
-  echo ""
-  if [[ "$REPLY" != "y" ]]; then
-    echo "⏭️  Aborted."
-    return 0
-  fi
-  echo "🌿 Creating worktree → $wt_path on branch: $branch"
-  git worktree add "$wt_path" -b "$branch" "$base" || {
-    echo "❌ Worktree creation failed."
-    return 1
-  }
-  echo "✅ Worktree created."
-  local wt_path_abs
-  wt_path_abs=$(realpath -m "$wt_path")
-  local envs_copied=0
-  while IFS= read -r -d '' env_file; do
-    local rel
-    rel=$(realpath --relative-to="$src_root" "$env_file")
-    local dest="$wt_path_abs/$rel"
-    mkdir -p "$(dirname "$dest")"
-    cp "$env_file" "$dest"
-    echo "📋 Copied: $rel"
-    envs_copied=$((envs_copied + 1))
-  done < <(find "$src_root" -maxdepth 4 -name '.env' -not -path '*/node_modules/*' -print0 2>/dev/null)
-  echo "✅ $envs_copied .env file(s) copied."
-  if [[ -f "$wt_path/pnpm-lock.yaml" ]] || [[ -f "$wt_path/package.json" ]]; then
-    echo "📦 Running pnpm install in $wt_path..."
-    (cd "$wt_path" && pnpm install) && echo "✅ pnpm install complete." || echo "⚠️  pnpm install had issues — check output."
-  fi
-  echo ""
-  echo "🚀 Worktree ready! cd into it with:"
-  echo "   cd $wt_path"
-  echo ""
-}
-
-# ==============================================================================
-# 🔐 WT-ENV — Copy .env files between the main checkout and worktrees
-# ==============================================================================
-# Thin, friendly wrapper over `git-worktree-auto.sh env` (alias: gwt-env).
-# The worktree roots are auto-detected from the .git config:
-#   • in a linked worktree → copies main → this worktree
-#   • in the main checkout → opens fzf to pick the target worktree(s)
-# The heavy lifting (fzf picker, edit-distance typo hints, copy core) lives in
-# the script so the bash/zsh entrypoints stay in sync.
-#
-# Usage:
-#   wt-env                 auto-detect the direction
-#   wt-env up [target...]  main → worktree(s)      (fzf if no target)
-#   wt-env down [src...]   worktree → current root  (fzf if no src)
-#   wt-env sync <src> <dst>  worktree → worktree
-#   wt-env list            inspect worktrees and their .env* count
-#
-# Any other flag is forwarded as-is (-i, -s, -f, -n, --deep, -y, --help).
-wt-env() {
-  emulate -L zsh
-  local script="$HOME/dotfiles/scripts/git-worktree-auto.sh"
-
-  if [[ ! -f "$script" ]]; then
-    echo "❌ $script not found"
-    return 1
-  fi
-
-  if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
-    echo "❌ Not inside a git repository — cd to a project first."
-    return 1
-  fi
-
-  # Bare call: let the script infer the direction from the current worktree.
-  if [[ $# -eq 0 ]]; then
-    bash "$script" env
-    return $?
-  fi
-
-  # Help / no-arg-safe: delegate so there is a single source of truth.
-  case "$1" in
-    -h|--help|help) bash "$script" env --help; return $? ;;
-  esac
-
-  case "$1" in
-    up)    shift; bash "$script" env to   "$@" ;;
-    down)  shift; bash "$script" env from "$@" ;;
-    sync)  shift; bash "$script" env sync "$@" ;;
-    list)  shift; bash "$script" env list "$@" ;;
-    *)         bash "$script" env "$@" ;;
-  esac
-}
-
 # ==============================================================================
 # ⚡ ALIASRUN — Search, pick and run your zsh aliases with fzf
 # ==============================================================================
@@ -1037,7 +927,7 @@ brs() {
   i=0
   failed=0
 
-  while IFS= read -r line; do
+  while IFS= read -r -u 3 line; do
     [[ -z "$line" ]] && continue
     (( i++ ))
     unset name script cmd pm_sel dir_sel
@@ -1050,7 +940,7 @@ brs() {
     if ! pushd "$dir_sel" >/dev/null 2>&1; then
       echo "❌ Directory not found: $dir_sel"; (( failed++ )); continue
     fi
-    "$pm_sel" run "$script"
+    "$pm_sel" run "$script" < /dev/tty
     if (( $? != 0 )); then
       (( failed++ ))
       echo "❌ Failed: [$name] $script"
@@ -1061,7 +951,7 @@ brs() {
       fi
     fi
     popd >/dev/null
-  done <<< "$choice"
+  done 3<<< "$choice"
 
   echo ""
   if (( failed > 0 )); then

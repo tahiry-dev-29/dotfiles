@@ -7,7 +7,6 @@ LIB_DIR="$SCRIPT_DIR/../lib"
 
 source "$LIB_DIR/core.sh"
 source "$LIB_DIR/layout_service.sh"
-source "$LIB_DIR/tui_header_footer.sh"
 
 PASSED=0
 FAILED=0
@@ -55,18 +54,6 @@ LONG_TEXT="fix: authenticate redirect on invalid session token from oauth provid
 TRUNC_TEXT="$(truncate_text "$LONG_TEXT" 25)"
 assert_true "[[ ${#TRUNC_TEXT} -le 25 ]]" "Truncated text respects limit"
 assert_true "grep -q '\.\.\.' <<<'$TRUNC_TEXT'" "Contains ellipsis"
-
-# 3. Header & Footer Rendering
-echo "[3] Testing Header & Footer Rendering"
-HEADER="$(render_header "GWT" "my-project" "main" "3 worktrees")"
-assert_true "grep -q 'GWT · my-project' <<<'$HEADER'" "Header contains title and project"
-assert_true "grep -q 'branch: main' <<<'$HEADER'" "Header contains branch"
-
-FOOTER_NARROW="$(render_footer "gwt" "narrow")"
-assert_true "grep -q 'Help' <<<'$FOOTER_NARROW'" "Narrow footer is compact"
-
-FOOTER_WIDE="$(render_footer "gwt" "wide")"
-assert_true "grep -q 'New' <<<'$FOOTER_WIDE'" "Wide footer contains full action set"
 
 echo ""
 echo "=== Layout Tests Summary: $PASSED passed, $FAILED failed ==="

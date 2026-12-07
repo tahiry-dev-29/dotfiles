@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# githr — Git history, review, branch context and worktree control center.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIB_DIR="$SCRIPT_DIR/../lib"
+GITHR_PREVIEW_SCRIPT="$LIB_DIR/githr/preview.sh"
+export SCRIPT_DIR LIB_DIR GITHR_PREVIEW_SCRIPT
+
+source "$LIB_DIR/core.sh"
+source "$LIB_DIR/executor.sh"
+source "$LIB_DIR/config.sh"
+source "$LIB_DIR/repo.sh"
+source "$LIB_DIR/env_service.sh"
+source "$LIB_DIR/pkg_service.sh"
+source "$LIB_DIR/bootstrap_service.sh"
+source "$LIB_DIR/layout_service.sh"
+source "$LIB_DIR/preview_service.sh"
+source "$LIB_DIR/worktree_service.sh"
+source "$LIB_DIR/branch_service.sh"
+source "$LIB_DIR/commit_service.sh"
+source "$LIB_DIR/tag_service.sh"
+source "$LIB_DIR/remote_service.sh"
+source "$LIB_DIR/github_service.sh"
+source "$LIB_DIR/pr_service.sh"
+source "$LIB_DIR/issue_service.sh"
+source "$LIB_DIR/ui_fzf.sh"
+source "$LIB_DIR/githr/service.sh"
+source "$LIB_DIR/githr/app.sh"
+GITHR_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/githr"
+export GITHR_BIN
+
+main() {
+  if [[ "${1:-}" == --render-sources ]]; then
+    local root="${GITHR_REPO:?}"; load_config "$root"; githr_render_sources "$root" "${2:?}"
+    return $?
+  fi
+  if [[ "${1:-}" == --render-rows ]]; then
+    local root="${GITHR_REPO:?}" context="${GITHR_CONTEXT:-STATUS}" filter="${GITHR_BRANCH_FILTER:-LOCAL}"
+    local selected="${GITHR_SELECTED_BRANCH:-}"
+    load_config "$root"
+    githr_render_rows "$root" "$context" "$filter" "$selected"
+    return 0
+  fi
+  if [[ "${1:-}" == --dispatch ]]; then
+    local root="${2:?}" context="${3:?}" action="${4:?}" branch_filter="${GITHR_BRANCH_FILTER:-LOCAL}"
+    shift 4
+    local -a fields=("$@")
+    while (( ${#fields[@]} < 9 )); do fields+=(""); done
+    load_config "$root"
+    case "$action" in
+      'Review inline') githr_review_file "$root" "${fields[0]}" inline ;;
+      'Review side-by-side')
+        if [[ "$context" == HISTORY ]]; then githr_review_commit "$root" "${fields[0]}" side-by-side
+        else githr_review_file "$root" "${fields[0]}" side-by-side; fi ;;
+      'Open file') githr_open_file "$root" "${fields[0]}" ;;
+      'Review commit') githr_review_commit "$root" "${fields[0]}" inline ;;
+      'Create detached worktree from commit') githr_create_detached "$root" "${fields[0]}" ;;
+      'Create branch from commit') githr_create_branch_from_commit "$root" "${fields[0]}" ;;
+      'Copy full SHA') githr_copy "${fields[0]}" ;;
+      'Open commit on GitHub') githr_open_commit "$root" "${fields[0]}" ;;
+      'Create pull request') pr_create_interactive "$root" ;;
+      'Compare branches') githr_review_refs "$root" "${fields[0]}" "${fields[1]}" inline ;;
+      'Inspect PR') githr_pr_actions "$root" "${fields[0]}" "${fields[1]}" "${fields[3]}" "${fields[6]}" "${fields[5]}" Inspect ;;
+      'Open PR on GitHub') githr_pr_actions "$root" "${fields[0]}" "${fields[1]}" "${fields[3]}" "${fields[6]}" "${fields[5]}" 'Open GitHub' ;;
+      'Create PR worktree') githr_pr_actions "$root" "${fields[0]}" "${fields[1]}" "${fields[3]}" "${fields[6]}" "${fields[5]}" 'Create worktree' ;;
+      'Inspect issue') githr_issue_actions "$root" "${fields[0]}" "${fields[1]}" "${fields[3]}" Inspect ;;
+      'Open issue on GitHub') githr_issue_actions "$root" "${fields[0]}" "${fields[1]}" "${fields[3]}" 'Open GitHub' ;;
+      'Create issue worktree') githr_issue_actions "$root" "${fields[0]}" "${fields[1]}" "${fields[3]}" 'Create worktree' ;;
+      'Inspect tag') githr_tag_actions "$root" "${fields[0]}" "${fields[1]}" Inspect ;;
+      'Open tag on GitHub') githr_tag_actions "$root" "${fields[0]}" "${fields[1]}" 'Open GitHub' ;;
+      'Create detached worktree') githr_tag_actions "$root" "${fields[0]}" "${fields[1]}" 'Create detached worktree' ;;
+      'Inspect remote branch') git -C "$root" log -n 30 --decorate --format='%h %d %s' "${fields[0]}" ;;
+      'Open branch on GitHub') githr_open_branch "$root" "${fields[0]}" ;;
+      'Fetch remote') remote_fetch_prune "$root" ;;
+      'Rename')
+        if [[ "$context" == WORKTREES ]]; then
+          # Worktree rows are: index, label, path, branch, sha, primary,
+          # detached, state, counts, upstream, env, dependencies.
+          githr_dispatch_worktree_action "$root" "$action" "${fields[0]}" "${fields[1]}" "${fields[2]}" "${fields[3]}" "${fields[4]}" "${fields[5]}" "${fields[6]}" "${fields[7]}" "${fields[8]}"
+        else
+          githr_actions "$root" "$context" "${fields[0]}" "${fields[1]}" "${fields[2]}" "${fields[3]}" "${fields[4]}" "${fields[5]}" "${fields[6]}" "${fields[7]}" "${fields[8]}" "$action"
+        fi ;;
+      *) githr_actions "$root" "$context" "${fields[0]}" "${fields[1]}" "${fields[2]}" "${fields[3]}" "${fields[4]}" "${fields[5]}" "${fields[6]}" "${fields[7]}" "${fields[8]}" "$action" ;;
+    esac
+    return $?
+  fi
+  [[ $# -eq 0 ]] || { printf 'Usage: githr\n' >&2; return 2; }
+  local repo_root
+  repo_root="$(require_git_repo "$PWD")" || return 1
+  load_config "$repo_root"
+  githr_run "$repo_root"
+}
+
+main "$@"

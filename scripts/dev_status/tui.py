@@ -1,29 +1,76 @@
 #!/usr/bin/env python3
 """
 Dashboard layout and curses rendering engine for dev-status TUI.
-Provides modern, Nx-styled responsive terminal layout with 3 tabs:
-PORTS, SERVICES, SERVE-DEV.
+Provides modern, Nx-styled responsive terminal layout with 4 tabs:
+PORTS, SERVICES, SERVE-DEV, BTOP.
 Supports multi-select, details modal, recent logs, fuzzy search,
-and password input modal ('p' key or automatic elevation prompt).
+an embedded btop system monitor, and password input modal.
 """
 import curses
+import shutil
 import time
 import subprocess
 from typing import List, Dict, Any, Optional, Set
-from dev_status_ports import discover_ports
-from dev_status_services import discover_services, stop_service_safely, start_service_safely
-from dev_status_servers import discover_dev_servers, terminate_dev_server
-from dev_status_process import terminate_process_safely, validate_pid
+from .ports import discover_ports
+from .services import discover_services, stop_service_safely, start_service_safely
+from .servers import discover_dev_servers, terminate_dev_server
+from .process import get_pid_resources_live, terminate_process_safely, validate_pid
 
-TABS = ["PORTS", "SERVICES", "SERVE-DEV"]
+def get_cpu_temp() -> Optional[float]:
+    """Read CPU temperature from sysfs thermal zones or hwmon.
+
+    Returns temperature in °C, or None if unavailable.
+    """
+    # 1. Try finding by thermal zone type first (e.g. x86_pkg_temp, cpu-thermal, etc.)
+    preferred_types = ("x86_pkg_temp", "cpu-thermal", "k10temp", "coretemp", "acpitz")
+    try:
+        zones = []
+        import glob
+        for zone_dir in glob.glob("/sys/class/thermal/thermal_zone*"):
+            type_file = f"{zone_dir}/type"
+            temp_file = f"{zone_dir}/temp"
+            try:
+                with open(type_file, "r", encoding="utf-8") as f:
+                    ztype = f.read().strip().lower()
+                zones.append((ztype, temp_file))
+            except OSError:
+                continue
+
+        # Sort by preferred types priority
+        for pref in preferred_types:
+            for ztype, temp_file in zones:
+                if pref in ztype:
+                    try:
+                        with open(temp_file, "r", encoding="utf-8") as f:
+                            raw = int(f.read().strip())
+                        if raw > 0:
+                            return round(raw / 1000.0, 1)
+                    except (OSError, ValueError):
+                        pass
+    except Exception:
+        pass
+
+    # Fallback to direct paths
+    for path in ("/sys/class/thermal/thermal_zone7/temp", "/sys/class/thermal/thermal_zone0/temp"):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                raw = int(f.read().strip())
+            if raw > 0:
+                return round(raw / 1000.0, 1)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+TABS = ["ports", "services", "serve-dev", "btop"]
 
 class DevStatusApp:
     def __init__(self, stdscr):
         self.stdscr = stdscr
-        self.current_tab = 0 # 0: PORTS, 1: SERVICES, 2: SERVE-DEV
-        self.cursor_pos = [0, 0, 0] # Cursor index per tab
-        self.selected_indices: List[Set[int]] = [set(), set(), set()]
-        self.search_queries = ["", "", ""]
+        self.current_tab = 0
+        self.cursor_pos = [0] * len(TABS)
+        self.selected_indices: List[Set[int]] = [set() for _ in TABS]
+        self.search_queries = [""] * len(TABS)
         self.search_mode = False
         
         # Sudo password session cache (in-memory only)
@@ -33,10 +80,13 @@ class DevStatusApp:
         self.ports_data: List[Dict[str, Any]] = []
         self.services_data: List[Dict[str, Any]] = []
         self.servers_data: List[Dict[str, Any]] = []
-        
+
         # Log preview cache: key -> list of string lines
         self.log_cache: Dict[str, List[str]] = {}
         self.last_log_fetch: Dict[str, float] = {}
+        self.last_resource_refresh = 0.0
+        self.cpu_temp: Optional[float] = None
+        self.last_temp_refresh = 0.0
 
         self.status_message = "Ready"
         self.status_time = time.time()
@@ -54,6 +104,7 @@ class DevStatusApp:
         curses.init_pair(5, curses.COLOR_WHITE, curses.COLOR_BLUE) # Selection / Focused Bar
         curses.init_pair(6, curses.COLOR_MAGENTA, -1)  # Framework / Tags
         curses.init_pair(7, curses.COLOR_BLACK, curses.COLOR_CYAN) # Inverted Highlight
+        curses.init_pair(8, curses.COLOR_BLUE, -1)   # Panel borders (btop-style)
 
     def set_status(self, msg: str):
         self.status_message = msg
@@ -65,16 +116,51 @@ class DevStatusApp:
         self.servers_data = discover_dev_servers()
         self.log_cache.clear()
         self.last_log_fetch.clear()
+        self.cpu_temp = get_cpu_temp()
 
         # Bound cursors
-        for tab_idx, data in enumerate([self.ports_data, self.services_data, self.servers_data]):
+        for tab_idx, data in enumerate([self.ports_data, self.services_data, self.servers_data, []]):
             if self.cursor_pos[tab_idx] >= len(data):
                 self.cursor_pos[tab_idx] = max(0, len(data) - 1)
         self.set_status("Data refreshed")
 
+    def refresh_resources(self):
+        """Refresh CPU/RSS for application views."""
+        now = time.monotonic()
+        if now - self.last_resource_refresh < 1.0:
+            return
+        self.last_resource_refresh = now
+        datasets = (self.ports_data, self.services_data, self.servers_data)
+        by_pid: Dict[int, List[Dict[str, Any]]] = {}
+        for data in datasets:
+            for item in data:
+                pid = validate_pid(item.get("pid"))
+                if pid:
+                    by_pid.setdefault(pid, []).append(item)
+        for pid, items in by_pid.items():
+            resources = get_pid_resources_live(pid)
+            for item in items:
+                item.update(resources)
+        self.cpu_temp = get_cpu_temp()
+
+    def run_btop_embedded(self):
+        """Suspend curses and run btop fullscreen; restore the dashboard on exit."""
+        btop = shutil.which("btop")
+        if not btop:
+            self.set_status("btop not found — install it: sudo apt install btop")
+            return
+        curses.def_prog_mode()
+        curses.endwin()
+        try:
+            subprocess.run([btop])
+        except Exception as exc:
+            self.set_status(f"btop failed to start: {exc}")
+        curses.reset_prog_mode()
+        self.stdscr.refresh()
+
     def get_filtered_items(self, tab_idx: int) -> List[tuple[int, Dict[str, Any]]]:
         """Returns list of (original_idx, item) matching current search query."""
-        data = [self.ports_data, self.services_data, self.servers_data][tab_idx]
+        data = [self.ports_data, self.services_data, self.servers_data, []][tab_idx]
         q = self.search_queries[tab_idx].lower().strip()
         if not q:
             return list(enumerate(data))
@@ -91,11 +177,13 @@ class DevStatusApp:
                 match = (q in item["name"].lower() or
                          q in item["provider"].lower() or
                          q in item["state"].lower())
-            else: # Serve-Dev
+            elif tab_idx == 2: # Serve-Dev
                 match = (q in item["project"].lower() or
                          q in item["framework"].lower() or
                          q in str(item["port"]) or
                          q in item["command"].lower())
+            else: # BTOP tab: launcher only, no list rows
+                match = False
             if match:
                 filtered.append((idx, item))
         return filtered
@@ -178,13 +266,15 @@ class DevStatusApp:
         return []
 
     def draw_box(self, y: int, x: int, h: int, w: int, title: str = ""):
+        """btop-style panel: rounded corners, dim border, lowercase colored title."""
         if h < 2 or w < 2:
             return
+        border = curses.color_pair(8)
         try:
-            self.stdscr.addstr(y, x, "┌" + "─" * (w - 2) + "┐")
+            self.stdscr.addstr(y, x, "╭" + "─" * (w - 2) + "╮", border)
             for i in range(1, h - 1):
-                self.stdscr.addstr(y + i, x, "│" + " " * (w - 2) + "│")
-            self.stdscr.addstr(y + h - 1, x, "└" + "─" * (w - 2) + "┘")
+                self.stdscr.addstr(y + i, x, "│" + " " * (w - 2) + "│", border)
+            self.stdscr.addstr(y + h - 1, x, "╰" + "─" * (w - 2) + "╯", border)
             if title and len(title) < w - 4:
                 self.stdscr.addstr(y, x + 2, f" {title} ", curses.A_BOLD | curses.color_pair(1))
         except curses.error:
@@ -208,12 +298,30 @@ class DevStatusApp:
                         sum(1 for s in self.servers_data if s["state"] == "stopped")
         total_ports = len(self.ports_data)
 
-        summary_str = f"● {total_running} running · ○ {total_stopped} stopped · {total_ports} ports"
+        temp_str = ""
+        temp_color = curses.color_pair(2)
+        if self.cpu_temp is not None:
+            temp_str = f" · 🌡 {self.cpu_temp:.1f}°C"
+            if self.cpu_temp >= 80.0:
+                temp_color = curses.color_pair(3) | curses.A_BOLD
+            elif self.cpu_temp >= 70.0:
+                temp_color = curses.color_pair(4) | curses.A_BOLD
+
+        summary_str = f"● {total_running} running · ○ {total_stopped} stopped · {total_ports} ports{temp_str}"
         
         try:
-            self.stdscr.addstr(0, 2, "DEV STATUS", curses.A_BOLD | curses.color_pair(1))
-            if max_x > len(summary_str) + 20:
-                self.stdscr.addstr(0, max_x - len(summary_str) - 3, summary_str, curses.color_pair(2))
+            self.stdscr.addstr(0, 2, "dev-status", curses.A_BOLD | curses.color_pair(1))
+            clock = time.strftime("%H:%M:%S")
+            self.stdscr.addstr(0, (max_x - len(clock)) // 2, clock, curses.color_pair(1))
+            if max_x > len(summary_str) + 16:
+                base_str = f"● {total_running} running · ○ {total_stopped} stopped · {total_ports} ports"
+                start_x = max_x - len(summary_str) - 3
+                self.stdscr.addstr(0, start_x, base_str, curses.color_pair(2))
+                if temp_str:
+                    self.stdscr.addstr(0, start_x + len(base_str), temp_str, temp_color)
+            elif max_x > len(summary_str) - len(temp_str) + 16:
+                base_str = f"● {total_running} running · ○ {total_stopped} stopped · {total_ports} ports"
+                self.stdscr.addstr(0, max_x - len(base_str) - 3, base_str, curses.color_pair(2))
         except curses.error:
             pass
 
@@ -224,7 +332,7 @@ class DevStatusApp:
             is_active = (i == self.current_tab)
             sel_count = len(self.selected_indices[i])
             count_badge = f" ({sel_count})" if sel_count > 0 else ""
-            tab_str = f" [ {i+1} {tab_name}{count_badge} ] "
+            tab_str = f" [ {tab_name}{count_badge} ] "
             attr = curses.A_BOLD | curses.color_pair(7 if is_active else 1)
             try:
                 self.stdscr.addstr(tab_y, curr_x, tab_str, attr)
@@ -248,14 +356,26 @@ class DevStatusApp:
             details_x = 0
 
         # Draw List Container
-        tab_title = f"{TABS[self.current_tab]} LIST"
-        if self.search_queries[self.current_tab]:
-            tab_title += f" [Filter: {self.search_queries[self.current_tab]}]"
-        self.draw_box(content_y, 1, content_h, list_w + 2, tab_title)
+        if self.current_tab == 3:
+            box_w = max_x - 2
+            self.draw_box(content_y, 1, content_h, box_w, "btop")
+            try:
+                hint1 = "btop runs fullscreen in this terminal."
+                hint2 = "Enter : (re)launch btop    1/2/3 : back to dashboard"
+                mid_y = content_y + content_h // 2
+                self.stdscr.addstr(mid_y - 1, max(2, (max_x - len(hint1)) // 2), hint1, curses.A_DIM)
+                self.stdscr.addstr(mid_y + 1, max(2, (max_x - len(hint2)) // 2), hint2, curses.A_DIM)
+            except curses.error:
+                pass
+        else:
+            tab_title = f"{TABS[self.current_tab]} list"
+            if self.search_queries[self.current_tab]:
+                tab_title += f" [filter: {self.search_queries[self.current_tab]}]"
+            self.draw_box(content_y, 1, content_h, list_w + 2, tab_title)
 
-        # Draw Details Container if Wide
-        if is_wide and details_w > 10:
-            self.draw_box(content_y, details_x, content_h, details_w, "DETAILS & RECENT OUTPUT")
+            # Draw Details Container if Wide
+            if is_wide and details_w > 10:
+                self.draw_box(content_y, details_x, content_h, details_w, "details")
 
         # ── 4. Render Active Tab Items ─────────────────────────────────
         filtered = self.get_filtered_items(self.current_tab)
@@ -272,7 +392,7 @@ class DevStatusApp:
 
         focused_item = None
 
-        if not filtered:
+        if not filtered and self.current_tab != 3:
             msg = " (No active items found)" if self.current_tab == 2 else " (No items)"
             try:
                 self.stdscr.addstr(content_y + 2, 4, msg, curses.A_DIM)
@@ -299,23 +419,22 @@ class DevStatusApp:
                 state_icon = "●" if item["state"] == "running" else "○"
                 name_fmt = item["name"][:16].ljust(16)
                 row_str = f" {sel_sym} {state_icon} {name_fmt} {state_badge}"
-            else: # SERVE-DEV
+            elif self.current_tab == 2: # SERVE-DEV
                 st_icon = "●" if item["state"] == "running" else "○"
                 proj_fmt = item["project"][:10].ljust(10)
                 fw_fmt = item["framework"][:10].ljust(10)
                 p_fmt = f":{item['port']}".ljust(6)
                 row_str = f" {sel_sym} {st_icon} {proj_fmt} {fw_fmt} {p_fmt}"
+            else: # BTOP tab has no rows (launcher only)
+                row_str = ""
 
-            # Resource badge: CPU% RSS  — rendered right-aligned within the box
+            # Resource badge: CPU% RSS  — rendered at the right edge.
             res_badge = self._fmt_res(item)
-            res_w = len(res_badge) + 1  # right padding
-
-            # Truncate main text + pad, then overlay resource badge at right edge
+            res_w = len(res_badge) + 1
             max_main = list_w - res_w - 2
             if len(row_str) > max_main:
                 row_str = row_str[:max_main - 1] + "…"
             row_str = row_str.ljust(list_w)
-            # Embed resource badge at right end of the fixed-width string
             badge_pos = list_w - res_w
             row_str = row_str[:badge_pos] + res_badge + " "
 
@@ -341,7 +460,7 @@ class DevStatusApp:
             lines_to_draw = []
 
             if self.current_tab == 0: # PORT DETAILS
-                lines_to_draw.append(("PORT DETAILS", curses.A_BOLD | curses.color_pair(1)))
+                lines_to_draw.append(("port details", curses.A_BOLD | curses.color_pair(1)))
                 lines_to_draw.append(("", curses.A_NORMAL))
                 lines_to_draw.append((f"Port        : {focused_item['port']}", curses.color_pair(4) | curses.A_BOLD))
                 lines_to_draw.append((f"Service     : {focused_item['service']}", curses.A_NORMAL))
@@ -352,7 +471,7 @@ class DevStatusApp:
                 lines_to_draw.append((f"State       : {focused_item['state']}", curses.color_pair(2) if focused_item['state'] == 'LISTEN' else curses.A_NORMAL))
                 lines_to_draw.append((f"Project     : {focused_item['project']}", curses.A_NORMAL))
                 lines_to_draw.append(("", curses.A_NORMAL))
-                lines_to_draw.append(("── Resources ──", curses.A_DIM | curses.color_pair(1)))
+                lines_to_draw.append(("── resources ──", curses.A_DIM | curses.color_pair(1)))
                 cpu_val = focused_item.get("cpu")
                 rss_val = focused_item.get("rss_mb")
                 cpu_disp = f"{cpu_val:.1f}%" if cpu_val is not None else "N/A"
@@ -361,7 +480,7 @@ class DevStatusApp:
                 lines_to_draw.append((f"RSS Memory  : {rss_disp}", curses.color_pair(4) | curses.A_BOLD))
 
             elif self.current_tab == 1: # SERVICE DETAILS
-                lines_to_draw.append(("SERVICE DETAILS", curses.A_BOLD | curses.color_pair(1)))
+                lines_to_draw.append(("service details", curses.A_BOLD | curses.color_pair(1)))
                 lines_to_draw.append(("", curses.A_NORMAL))
                 lines_to_draw.append((f"Name        : {focused_item['name']}", curses.A_BOLD))
                 lines_to_draw.append((f"Provider    : {focused_item['provider']}", curses.color_pair(6)))
@@ -371,7 +490,7 @@ class DevStatusApp:
                 lines_to_draw.append((f"PID         : {focused_item.get('pid') or 'N/A'}", curses.A_NORMAL))
                 lines_to_draw.append((f"Uptime      : {focused_item.get('uptime', 'N/A')}", curses.A_NORMAL))
                 lines_to_draw.append(("", curses.A_NORMAL))
-                lines_to_draw.append(("── Resources ──", curses.A_DIM | curses.color_pair(1)))
+                lines_to_draw.append(("── resources ──", curses.A_DIM | curses.color_pair(1)))
                 cpu_val = focused_item.get("cpu")
                 rss_val = focused_item.get("rss_mb")
                 cpu_disp = f"{cpu_val:.1f}%" if cpu_val is not None else "N/A"
@@ -379,8 +498,8 @@ class DevStatusApp:
                 lines_to_draw.append((f"CPU         : {cpu_disp}", curses.color_pair(2) | curses.A_BOLD))
                 lines_to_draw.append((f"RSS Memory  : {rss_disp}", curses.color_pair(4) | curses.A_BOLD))
 
-            else: # SERVE-DEV DETAILS
-                lines_to_draw.append(("DEVELOPMENT SERVER", curses.A_BOLD | curses.color_pair(1)))
+            elif self.current_tab == 2: # SERVE-DEV DETAILS
+                lines_to_draw.append(("development server", curses.A_BOLD | curses.color_pair(1)))
                 lines_to_draw.append(("", curses.A_NORMAL))
                 lines_to_draw.append((f"Project     : {focused_item['project']}", curses.A_BOLD))
                 lines_to_draw.append((f"Framework   : {focused_item['framework']}", curses.color_pair(6)))
@@ -391,7 +510,7 @@ class DevStatusApp:
                 lines_to_draw.append((f"Directory   : {focused_item.get('directory', 'N/A')}", curses.A_NORMAL))
                 lines_to_draw.append((f"Command     : {focused_item.get('command', 'N/A')}", curses.A_NORMAL))
                 lines_to_draw.append(("", curses.A_NORMAL))
-                lines_to_draw.append(("── Resources ──", curses.A_DIM | curses.color_pair(1)))
+                lines_to_draw.append(("── resources ──", curses.A_DIM | curses.color_pair(1)))
                 cpu_val = focused_item.get("cpu")
                 rss_val = focused_item.get("rss_mb")
                 cpu_disp = f"{cpu_val:.1f}%" if cpu_val is not None else "N/A"
@@ -404,7 +523,7 @@ class DevStatusApp:
             recent_logs = self.get_recent_logs(focused_item)
             if recent_logs:
                 lines_to_draw.append(("", curses.A_NORMAL))
-                lines_to_draw.append(("RECENT OUTPUT / LOGS", curses.A_BOLD | curses.color_pair(1)))
+                lines_to_draw.append(("recent output / logs", curses.A_BOLD | curses.color_pair(1)))
                 for l in recent_logs:
                     lines_to_draw.append((f"  {l}", curses.A_DIM))
 
@@ -418,26 +537,78 @@ class DevStatusApp:
                 except curses.error:
                     pass
 
-        # ── 6. Bottom Navigation Footer ────────────────────────────────
+        # ── 6. Bottom Navigation Footer (btop-style key hints) ─────────
         footer_y = max_y - 2
         selected_count = len(selected_set)
-        
-        action_verb = "Kill" if self.current_tab in (0, 2) else "Stop"
-        start_hint = "  s Start" if self.current_tab == 1 else ""
-        pwd_badge = " [Sudo: ✓]" if self.sudo_password else ""
-        footer_str = f"↑↓ Move  ←→/1-3 Tabs  TAB Select ({selected_count})  k {action_verb}{start_hint}  p Sudo{pwd_badge}  Enter Details  / Search  r Refresh  ? Help  q Quit"
-        
-        if self.search_mode:
-            footer_str = f"FILTER [/]: {self.search_queries[self.current_tab]}█ (Press Enter or Esc to finish)"
 
+        if self.search_mode:
+            segments = [(f"FILTER [/]: {self.search_queries[self.current_tab]}█ (Press Enter or Esc to finish)",
+                         curses.A_DIM | curses.A_BOLD)]
+        else:
+            key_attr = curses.A_BOLD | curses.color_pair(4)
+            dim = curses.A_DIM
+            if self.current_tab == 3:
+                segments = [
+                    ("1/2/3", key_attr), (" dashboard ", dim),
+                    ("enter", key_attr), (" (re)launch btop ", dim),
+                    ("r", key_attr), (" refresh ", dim),
+                    ("?", key_attr), (" help ", dim),
+                    ("q", key_attr), (" quit ", dim),
+                ]
+            else:
+                action_verb = "kill" if self.current_tab in (0, 2) else "stop"
+                sudo_badge = " ✓" if self.sudo_password else ""
+                tab_keys = ",".join(str(i + 1) for i in range(len(TABS)))
+                segments = [
+                    ("↑↓", key_attr), (" move ", dim),
+                    (f"←→/{tab_keys}", key_attr), (" tabs ", dim),
+                    ("tab", key_attr), (f" select ({selected_count}) ", dim),
+                    ("k", key_attr), (f" {action_verb} ", dim),
+                ]
+                if self.current_tab == 1:
+                    segments += [("s", key_attr), (" start ", dim)]
+                segments += [
+                    ("p", key_attr), (f" sudo{sudo_badge} ", dim),
+                    ("enter", key_attr), (" details ", dim),
+                    ("/", key_attr), (" search ", dim),
+                    ("r", key_attr), (" refresh ", dim),
+                    ("?", key_attr), (" help ", dim),
+                    ("q", key_attr), (" quit ", dim),
+                ]
+
+        x = 2
+        for text, attr in segments:
+            if x >= max_x - 4:
+                break
+            try:
+                self.stdscr.addstr(footer_y, x, text[:max_x - 4 - x], attr)
+            except curses.error:
+                break
+            x += len(text)
         try:
-            self.stdscr.addstr(footer_y, 2, footer_str[:max_x - 4], curses.A_DIM | curses.A_BOLD)
             status_line = f"[{self.status_message}]"
             self.stdscr.addstr(footer_y + 1, 2, status_line[:max_x - 4], curses.color_pair(1))
         except curses.error:
             pass
 
         self.stdscr.refresh()
+
+    @staticmethod
+    def _modal_box(win, h: int, w: int):
+        """btop-style rounded, dim-bordered modal frame."""
+        try:
+            win.attrset(curses.color_pair(8))
+            win.hline(0, 1, curses.ACS_HLINE, w - 2)
+            win.hline(h - 1, 1, curses.ACS_HLINE, w - 2)
+            win.vline(1, 0, curses.ACS_VLINE, h - 2)
+            win.vline(1, w - 1, curses.ACS_VLINE, h - 2)
+            win.addstr(0, 0, "╭")
+            win.addstr(0, w - 1, "╮")
+            win.addstr(h - 1, 0, "╰")
+            win.addstr(h - 1, w - 1, "╯")
+            win.attrset(curses.A_NORMAL)
+        except curses.error:
+            pass
 
     def show_password_input_modal(self) -> Optional[str]:
         """
@@ -452,8 +623,8 @@ class DevStatusApp:
 
         win = curses.newwin(h, w, y, x)
         win.keypad(True)
-        win.box()
-        win.addstr(1, 2, " SUDO PASSWORD AUTHENTICATION ", curses.A_BOLD | curses.color_pair(1))
+        self._modal_box(win, h, w)
+        win.addstr(1, 2, " sudo password ", curses.A_BOLD | curses.color_pair(1))
         win.addstr(2, 4, "Enter password for process/service control:", curses.A_DIM)
         win.addstr(h - 2, 4, "[ Enter: Confirm ]  [ Esc: Cancel ]", curses.A_DIM)
 
@@ -503,8 +674,8 @@ class DevStatusApp:
         x = (max_x - w) // 2
 
         win = curses.newwin(h, w, y, x)
-        win.box()
-        title = f" {TABS[self.current_tab]} DETAILS "
+        self._modal_box(win, h, w)
+        title = f" {TABS[self.current_tab]} details "
         win.addstr(1, 2, title, curses.A_BOLD | curses.color_pair(1))
 
         # Shared resource formatting
@@ -543,7 +714,7 @@ class DevStatusApp:
                 f"CPU         : {cpu_disp}",
                 f"RSS Memory  : {rss_disp}",
             ]
-        else:
+        elif self.current_tab == 2:
             lines = [
                 f"Project     : {item['project']}",
                 f"Framework   : {item['framework']}",
@@ -557,6 +728,8 @@ class DevStatusApp:
                 f"CPU         : {cpu_disp}",
                 f"RSS Memory  : {rss_disp}",
             ]
+        else: # BTOP tab: launcher only, no item details
+            return
 
         for i, l in enumerate(lines):
             if i + 3 < h - 4:
@@ -586,7 +759,7 @@ class DevStatusApp:
 
         dlg_win = curses.newwin(h, w, y, x)
         dlg_win.keypad(True)
-        dlg_win.box()
+        self._modal_box(dlg_win, h, w)
         
         try:
             dlg_win.addstr(1, 2, f" {title} ", curses.A_BOLD | curses.color_pair(3))
@@ -628,7 +801,7 @@ class DevStatusApp:
             for it in target_items:
                 summary.append(f"Port {it['port']} → {it['service']} (PID: {it.get('pid') or 'unknown'})")
             
-            confirmed = self.show_confirmation_dialog("Kill Selected Ports?", summary, "Kill Ports")
+            confirmed = self.show_confirmation_dialog("kill selected ports?", summary, "Kill Ports")
             if not confirmed:
                 self.set_status("Cancelled.")
                 return
@@ -660,7 +833,7 @@ class DevStatusApp:
 
         elif self.current_tab == 1: # Stop selected services
             summary = [f"{it['name']} ({it['provider']})" for it in target_items]
-            confirmed = self.show_confirmation_dialog("Stop Selected Services?", summary, "Stop Services")
+            confirmed = self.show_confirmation_dialog("stop selected services?", summary, "Stop Services")
             if not confirmed:
                 self.set_status("Cancelled.")
                 return
@@ -688,7 +861,7 @@ class DevStatusApp:
 
         elif self.current_tab == 2: # Terminate selected dev servers
             summary = [f"{it['project']} ({it['framework']} :{it['port']})" for it in target_items]
-            confirmed = self.show_confirmation_dialog("Kill Development Servers?", summary, "Kill Servers")
+            confirmed = self.show_confirmation_dialog("kill development servers?", summary, "Kill Servers")
             if not confirmed:
                 self.set_status("Cancelled.")
                 return
@@ -733,7 +906,7 @@ class DevStatusApp:
             return
 
         summary = [f"{it['name']} ({it['provider']})" for it in target_items]
-        confirmed = self.show_confirmation_dialog("Start Selected Services?", summary, "Start Services")
+        confirmed = self.show_confirmation_dialog("start selected services?", summary, "Start Services")
         if not confirmed:
             self.set_status("Cancelled.")
             return
@@ -767,13 +940,13 @@ class DevStatusApp:
         x = (max_x - w) // 2
 
         win = curses.newwin(h, w, y, x)
-        win.box()
-        win.addstr(1, 2, " DEV-STATUS SHORTCUTS ", curses.A_BOLD | curses.color_pair(1))
+        self._modal_box(win, h, w)
+        win.addstr(1, 2, " dev-status shortcuts ", curses.A_BOLD | curses.color_pair(1))
         
         help_lines = [
             ("← / h", "Previous Tab"),
             ("→ / l", "Next Tab"),
-            ("1 / 2 / 3", "Direct Tab (Ports, Services, Serve-Dev)"),
+            ("1 / 2 / 3 / 4", "Ports, Services, Serve-Dev, BTOP (embedded btop)"),
             ("↑ / k", "Move cursor up"),
             ("↓ / j", "Move cursor down"),
             ("TAB", "Toggle item selection"),
@@ -781,8 +954,8 @@ class DevStatusApp:
             ("s", "Start selected services (SERVICES tab only)"),
             ("p", "Enter / cache sudo password for session"),
             ("/", "Fuzzy search / filter tab list"),
-            ("r", "Refresh status and processes"),
-            ("Enter", "View detailed panel modal"),
+            ("r", "Refresh status"),
+            ("Enter", "Details modal — or (re)launch btop on BTOP tab"),
             ("q / Esc", "Quit dashboard"),
         ]
         for idx, (key, desc) in enumerate(help_lines):
@@ -798,6 +971,7 @@ class DevStatusApp:
         self.stdscr.timeout(500) # 500ms timeout for non-blocking loop
 
         while True:
+            self.refresh_resources()
             self.render()
             try:
                 ch = self.stdscr.getch()
@@ -826,12 +1000,17 @@ class DevStatusApp:
                 self.current_tab = (self.current_tab - 1) % len(TABS)
             elif ch in (ord('l'), curses.KEY_RIGHT):
                 self.current_tab = (self.current_tab + 1) % len(TABS)
+                if self.current_tab == 3:
+                    self.run_btop_embedded()
             elif ch == ord('1'):
                 self.current_tab = 0
             elif ch == ord('2'):
                 self.current_tab = 1
             elif ch == ord('3'):
                 self.current_tab = 2
+            elif ch == ord('4'):
+                self.current_tab = 3
+                self.run_btop_embedded()
             elif ch == curses.KEY_UP:
                 if self.cursor_pos[self.current_tab] > 0:
                     self.cursor_pos[self.current_tab] -= 1
@@ -852,7 +1031,10 @@ class DevStatusApp:
             elif ch in (ord('p'), ord('P')):
                 # Password input prompt
                 self.show_password_input_modal()
-            elif ch in (10, 13, curses.KEY_ENTER): # Enter opens details modal
+            elif ch in (10, 13, curses.KEY_ENTER): # Enter: details modal, or relaunch btop
+                if self.current_tab == 3:
+                    self.run_btop_embedded()
+                    continue
                 filtered = self.get_filtered_items(self.current_tab)
                 c_idx = self.cursor_pos[self.current_tab]
                 if 0 <= c_idx < len(filtered):

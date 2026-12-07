@@ -66,8 +66,9 @@ branch_list() {
 
     # Filter logic
     case "$filter" in
-      MERGED)      [[ $is_mrg -eq 0 ]] && continue ;;
-      NOT_MERGED)  [[ $is_mrg -eq 1 ]] && continue ;;
+    MERGED)      [[ $is_mrg -eq 0 ]] && continue ;;
+    UNMERGED|NOT_MERGED) [[ $is_mrg -eq 1 ]] && continue ;;
+    CURRENT)     [[ $is_curr -eq 0 ]] && continue ;;
       WITH_CHANGES)
         [[ "$ahead_behind" == "-" || "$ahead_behind" =~ ↑0 ]] && continue
         ;;
@@ -82,6 +83,7 @@ branch_list() {
 branch_switch() {
   local root="$1"
   local branch="$2"
+  git -C "$root" check-ref-format "refs/heads/$branch" >/dev/null 2>&1 || { log_err 'Invalid branch name.'; return 2; }
   local current_branch
   current_branch="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
   if [[ "$branch" == "$current_branch" ]]; then
@@ -99,7 +101,26 @@ branch_switch() {
     fi
   fi
 
-  exec_git "$root" switch "$branch"
+  exec_git "$root" switch -- "$branch"
+}
+
+# Create a local branch at an explicit commit object.
+branch_create_at() {
+  local root="$1" branch="$2" commit="$3" full_sha
+  git -C "$root" check-ref-format "refs/heads/$branch" >/dev/null 2>&1 || { log_err 'Invalid branch name.'; return 2; }
+  git -C "$root" show-ref --verify --quiet "refs/heads/$branch" && { log_err "Branch already exists: $branch"; return 3; }
+  full_sha="$(git -C "$root" rev-parse --verify --quiet --end-of-options "$commit^{commit}")" || { log_err 'Invalid commit.'; return 2; }
+  exec_git "$root" branch "$branch" "$full_sha" || return $?
+  [[ "$(git -C "$root" rev-parse --verify "refs/heads/$branch^{commit}")" == "$full_sha" ]] || { log_err 'Created branch does not point to the selected commit.'; return 1; }
+}
+
+branch_rename() {
+  local root="$1" old="$2" new="$3"
+  git -C "$root" check-ref-format "refs/heads/$old" >/dev/null 2>&1 || { log_err 'Invalid source branch name.'; return 2; }
+  git -C "$root" check-ref-format "refs/heads/$new" >/dev/null 2>&1 || { log_err 'Invalid destination branch name.'; return 2; }
+  git -C "$root" show-ref --verify --quiet "refs/heads/$old" || { log_err "Branch does not exist: $old"; return 2; }
+  git -C "$root" show-ref --verify --quiet "refs/heads/$new" && { log_err "Branch already exists: $new"; return 3; }
+  exec_git "$root" branch -m -- "$old" "$new"
 }
 
 # Delete branch safely with protection checks
@@ -107,6 +128,7 @@ branch_delete() {
   local root="$1"
   local branch="$2"
   local force="${3:-false}"
+  git -C "$root" check-ref-format "refs/heads/$branch" >/dev/null 2>&1 || { log_err 'Invalid branch name.'; return 2; }
 
   if is_protected_branch "$root" "$branch"; then
     log_err "Branch '$branch' is protected and cannot be deleted."
@@ -121,8 +143,8 @@ branch_delete() {
   fi
 
   if [[ "$force" == "true" ]]; then
-    exec_git "$root" branch -D "$branch"
+    exec_git "$root" branch -D -- "$branch"
   else
-    exec_git "$root" branch -d "$branch"
+    exec_git "$root" branch -d -- "$branch"
   fi
 }

@@ -8,7 +8,7 @@ import subprocess
 import shutil
 import re
 from typing import List, Dict, Any, Optional
-from dev_status_process import get_pid_resources
+from .process import get_pid_resources
 
 SYSTEMD_SERVICES = [
     {"name": "PostgreSQL", "unit": "postgresql", "port": 5432},

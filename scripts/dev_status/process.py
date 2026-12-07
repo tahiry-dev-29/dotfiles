@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""
-Safe process termination and port validation module.
-Reused by ports, services, and dev-server controllers.
+"""Process resource sampling, validation, and safe termination helpers.
+
+Shared by the ports, services, dev-server, and process-monitor views.
 """
 import os
 import signal
@@ -11,6 +11,42 @@ from typing import Tuple, List, Optional, Dict, Any
 
 # Cached system clock ticks per second (for CPU% calculation)
 _CLK_TCK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+_LIVE_CPU_SAMPLES: Dict[int, Tuple[int, int, float]] = {}
+
+
+def get_pid_resources_live(pid: Optional[int]) -> Dict[str, Any]:
+    """Read current RSS and estimate CPU usage from successive /proc samples."""
+    result: Dict[str, Any] = {"cpu": None, "rss_mb": None}
+    if not pid or pid <= 1:
+        return result
+
+    try:
+        # comm is parenthesized and may itself contain spaces or parentheses.
+        with open(f"/proc/{pid}/stat", "r") as stat_file:
+            stat = stat_file.read()
+        fields = stat[stat.rfind(")") + 2:].split()
+        # Fields after comm start at field 3: utime=14, stime=15, starttime=22.
+        ticks = int(fields[11]) + int(fields[12])
+        start_time = int(fields[19])
+        now = time.monotonic()
+        previous = _LIVE_CPU_SAMPLES.get(pid)
+        _LIVE_CPU_SAMPLES[pid] = (start_time, ticks, now)
+        if previous and previous[0] == start_time and now > previous[2]:
+            result["cpu"] = round(max(0, ticks - previous[1]) / _CLK_TCK / (now - previous[2]) * 100, 1)
+    except (OSError, ValueError, IndexError):
+        _LIVE_CPU_SAMPLES.pop(pid, None)
+
+    try:
+        with open(f"/proc/{pid}/status", "r") as status_file:
+            for line in status_file:
+                if line.startswith("VmRSS:"):
+                    result["rss_mb"] = round(float(line.split()[1]) / 1024, 1)
+                    break
+    except (OSError, ValueError, IndexError):
+        pass
+    return result
+
+
 
 
 def get_pid_resources(pid: Optional[int]) -> Dict[str, Any]:

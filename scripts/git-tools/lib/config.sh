@@ -8,6 +8,8 @@ CFG_DEFAULT_BASE_BRANCH=""
 CFG_WORKTREE_PATTERN="../{repo}-{branch}"
 CFG_ISSUE_BRANCH_PATTERN="feature/{issue}-{slug}"
 CFG_CACHE_TTL_SEC=60
+CFG_ENV_ALLOWLIST=".env,.env.local,.env.development,.env.development.local"
+CFG_ENV_DENYLIST=".env.production,.env.production.local,.env.prod"
 
 load_config() {
   local root="$1"
@@ -24,12 +26,14 @@ load_config() {
         worktree_pattern)     CFG_WORKTREE_PATTERN="$val" ;;
         issue_branch_pattern) CFG_ISSUE_BRANCH_PATTERN="$val" ;;
         cache_ttl_sec)        CFG_CACHE_TTL_SEC="$val" ;;
+        env_allowlist)        CFG_ENV_ALLOWLIST="$val" ;;
+        env_denylist)         CFG_ENV_DENYLIST="$val" ;;
       esac
     done < "$global_cfg"
   fi
 
   # Git config overrides
-  local git_protected git_base git_pattern
+  local git_protected git_base git_pattern git_env_allow git_env_deny
   git_protected="$(git -C "$root" config --get gwt.protectedBranches 2>/dev/null || true)"
   [[ -n "$git_protected" ]] && CFG_PROTECTED_BRANCHES="$git_protected"
 
@@ -38,6 +42,11 @@ load_config() {
 
   git_pattern="$(git -C "$root" config --get gwt.worktreePattern 2>/dev/null || true)"
   [[ -n "$git_pattern" ]] && CFG_WORKTREE_PATTERN="$git_pattern"
+
+  git_env_allow="$(git -C "$root" config --get gwt.envAllowlist 2>/dev/null || true)"
+  [[ -n "$git_env_allow" ]] && CFG_ENV_ALLOWLIST="${git_env_allow// /,}"
+  git_env_deny="$(git -C "$root" config --get gwt.envDenylist 2>/dev/null || true)"
+  [[ -n "$git_env_deny" ]] && CFG_ENV_DENYLIST="${git_env_deny// /,}"
 
   return 0
 }

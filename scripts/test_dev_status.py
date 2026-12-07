@@ -16,11 +16,11 @@ import sys
 # Add scripts directory
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from dev_status_process import validate_pid, validate_port, is_pid_alive
-from dev_status_ports import discover_ports, normalize_service_name
-from dev_status_services import discover_services, SYSTEMD_SERVICES
-from dev_status_servers import discover_dev_servers, detect_framework
-from dev_status_tui import TABS, DevStatusApp
+from dev_status.process import validate_pid, validate_port, is_pid_alive
+from dev_status.ports import discover_ports, normalize_service_name
+from dev_status.services import discover_services, SYSTEMD_SERVICES
+from dev_status.servers import discover_dev_servers, detect_framework
+from dev_status import TABS, DevStatusApp, get_cpu_temp
 
 class TestDevStatusSafety(unittest.TestCase):
     def test_validate_pid(self):
@@ -48,6 +48,12 @@ class TestDevStatusSafety(unittest.TestCase):
         self.assertEqual(detect_framework("node", "vite --port 5173"), "Vite")
         self.assertEqual(detect_framework("python", "uvicorn main:app --reload"), "FastAPI / Uvicorn")
         self.assertEqual(detect_framework("python", "python manage.py runserver"), "Django")
+
+    def test_cpu_temp(self):
+        temp = get_cpu_temp()
+        if temp is not None:
+            self.assertIsInstance(temp, float)
+            self.assertTrue(10.0 <= temp <= 115.0)
 
 class TestDevStatusDiscovery(unittest.TestCase):
     def test_discover_ports_structure(self):

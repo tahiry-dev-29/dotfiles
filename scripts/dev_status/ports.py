@@ -11,7 +11,7 @@ import re
 import os
 import json
 from typing import List, Dict, Any, Optional
-from dev_status_process import validate_port, validate_pid, get_pid_resources
+from .process import validate_port, validate_pid, get_pid_resources
 
 KNOWN_INFRA_PORTS = {
     5432: "PostgreSQL",

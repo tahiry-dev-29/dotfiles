@@ -25,12 +25,12 @@ fi
 # 2. Install Dependencies
 echo ""
 echo "📦 System Dependencies"
-read -p "  [?] Do you want to auto-install required system tools (tree, ripgrep, fd, zoxide, bun, pnpm, gh)? [Y/n] " ans_deps
+read -p "  [?] Do you want to auto-install required system tools (tree, ripgrep, fd, zoxide, btop, bun, pnpm, gh)? [Y/n] " ans_deps
 if [[ "$ans_deps" =~ ^([yY][eE][sS]|[yY]|"")$ ]]; then
     echo "  🔄 Detecting OS and installing packages..."
     if command -v apt-get &> /dev/null; then
         sudo apt-get update
-        sudo apt-get install -y tree ripgrep zoxide fd-find psmisc curl wget unzip git-crypt stow
+        sudo apt-get install -y tree ripgrep zoxide fd-find psmisc curl wget unzip git-crypt stow btop
         
         # GitHub CLI for APT
         if ! command -v gh &> /dev/null; then
@@ -42,11 +42,11 @@ if [[ "$ans_deps" =~ ^([yY][eE][sS]|[yY]|"")$ ]]; then
             sudo apt-get install -y gh
         fi
     elif command -v brew &> /dev/null; then
-        brew install tree ripgrep zoxide fd psmisc curl wget unzip gh git-crypt stow
+        brew install tree ripgrep zoxide fd psmisc curl wget unzip gh git-crypt stow btop
     elif command -v pacman &> /dev/null; then
-        sudo pacman -Sy --noconfirm tree ripgrep zoxide fd psmisc curl wget unzip github-cli git-crypt stow
+        sudo pacman -Sy --noconfirm tree ripgrep zoxide fd psmisc curl wget unzip github-cli git-crypt stow btop
     else
-        echo "  ⚠️ Unsupported package manager. Please install tree, ripgrep, fd, zoxide, and stow manually."
+        echo "  ⚠️ Unsupported package manager. Please install tree, ripgrep, fd, zoxide, btop, and stow manually."
     fi
 
     # Install Bun

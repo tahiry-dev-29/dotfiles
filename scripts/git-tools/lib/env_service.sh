@@ -6,13 +6,37 @@ set -euo pipefail
 DEFAULT_ENV_ALLOWLIST=(".env" ".env.local" ".env.development" ".env.development.local")
 DEFAULT_ENV_DENYLIST=(".env.production" ".env.production.local" ".env.prod")
 
+_env_names() {
+  local kind="$1" value name
+  if [[ "$kind" == allow ]]; then value="${CFG_ENV_ALLOWLIST:-.env,.env.local,.env.development,.env.development.local}"
+  else value="${CFG_ENV_DENYLIST:-.env.production,.env.production.local,.env.prod}"; fi
+  value="${value// /,}"
+  local -a names=()
+  IFS=',' read -r -a names <<<"$value"
+  for name in "${names[@]}"; do
+    [[ "$name" =~ ^\.env([.A-Za-z0-9_-]*)$ ]] || continue
+    printf '%s\n' "$name"
+  done
+}
+
+_env_is_denied() {
+  local candidate="$1" name
+  while IFS= read -r name; do
+    [[ "$candidate" == "$name" ]] && return 0
+  done < <(_env_names deny)
+  return 1
+}
+
 # Find environment files in primary worktree matching allowlist
 # Usage: env_find_allowed_files "$primary_root"
 env_find_allowed_files() {
   local src_root="$1"
   local -a found=()
 
-  for name in "${DEFAULT_ENV_ALLOWLIST[@]}"; do
+  local -a allowlist=()
+  mapfile -t allowlist < <(_env_names allow)
+  for name in "${allowlist[@]}"; do
+    _env_is_denied "$name" && continue
     local src_file="$src_root/$name"
     # Regular file only, no symlinks outside source
     if [[ -f "$src_file" && ! -L "$src_file" ]]; then
@@ -34,7 +58,13 @@ env_preview_copy() {
   printf '  Allowed files:\n'
 
   local count=0
-  for name in "${DEFAULT_ENV_ALLOWLIST[@]}"; do
+  local -a allowlist=()
+  mapfile -t allowlist < <(_env_names allow)
+  for name in "${allowlist[@]}"; do
+    if _env_is_denied "$name"; then
+      printf '    %s- %-25s (denied: production secret protected)%s\n' "$C_DIM" "$name" "$C_RESET"
+      continue
+    fi
     local src_file="$src_root/$name"
     local dst_file="$dst_root/$name"
     if [[ -f "$src_file" && ! -L "$src_file" ]]; then
@@ -47,7 +77,9 @@ env_preview_copy() {
     fi
   done
 
-  for name in "${DEFAULT_ENV_DENYLIST[@]}"; do
+  local -a denylist=()
+  mapfile -t denylist < <(_env_names deny)
+  for name in "${denylist[@]}"; do
     local src_file="$src_root/$name"
     if [[ -e "$src_file" ]]; then
       printf '    %s- %-25s (denied: production secret protected)%s\n' "$C_DIM" "$name" "$C_RESET"
@@ -72,12 +104,20 @@ env_copy_files() {
     return 1
   }
 
-  for name in "${DEFAULT_ENV_ALLOWLIST[@]}"; do
+  local -a allowlist=()
+  mapfile -t allowlist < <(_env_names allow)
+  for name in "${allowlist[@]}"; do
+    _env_is_denied "$name" && continue
     local src_file="$src_root/$name"
     local dst_file="$real_dst/$name"
 
     [[ -f "$src_file" && ! -L "$src_file" ]] || continue
 
+    if [[ -L "$dst_file" ]]; then
+      log_warn "Skipped symlink target: $name"
+      skipped=$((skipped + 1))
+      continue
+    fi
     if [[ -e "$dst_file" && "$overwrite" != "true" ]]; then
       log_warn "Skipped existing: $name"
       skipped=$((skipped + 1))

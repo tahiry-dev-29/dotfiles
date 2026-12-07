@@ -2,7 +2,7 @@
 """
 Main CLI entry point for dev-status.
 Supports direct interactive dashboard launch or specific tab launch:
-  dev-status [--tab ports|services|serve-dev]
+  dev-status [--tab ports|services|serve-dev|btop]
 """
 import sys
 import os
@@ -14,11 +14,11 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from dev_status_tui import DevStatusApp, TABS
+from dev_status import DevStatusApp, TABS
 
 def main():
     parser = argparse.ArgumentParser(description="Modern Developer Dashboard TUI")
-    parser.add_argument("--tab", choices=["ports", "services", "serve-dev"], help="Open directly to specified tab")
+    parser.add_argument("--tab", choices=["ports", "services", "serve-dev", "btop", "top"], help="Open directly to specified tab (top is an alias for btop)")
     args = parser.parse_args()
 
     init_tab = 0
@@ -30,13 +30,20 @@ def main():
             init_tab = 1
         elif t_lower == "serve-dev":
             init_tab = 2
+        elif t_lower in ("btop", "top"):
+            init_tab = 3
 
     # Check terminal interactive capability
     if not sys.stdin.isatty():
         # Fallback to non-interactive structured overview
-        from dev_status_ports import discover_ports
-        from dev_status_services import discover_services
-        from dev_status_servers import discover_dev_servers
+        from dev_status.ports import discover_ports
+        from dev_status.services import discover_services
+        from dev_status.servers import discover_dev_servers
+        from dev_status import get_cpu_temp
+
+        cpu_temp = get_cpu_temp()
+        temp_str = f"{cpu_temp:.1f}°C" if cpu_temp is not None else "N/A"
+        print(f"=== SYSTEM (CPU Temp: {temp_str}) ===")
 
         print("=== PORTS ===")
         for p in discover_ports():
