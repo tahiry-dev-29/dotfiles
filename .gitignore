@@ -6,5 +6,12 @@
 __pycache__/
 *.pyc
 
+# Ignore encrypted secret files (never commit secrets)
+*.secret
+secrets/
+
+# Ignore runtime files containing session tokens/auth (never commit)
+stow/orca/.orca/orca-runtime.json
+
 # Ignore backup folders created by install.sh
 .dotfiles_backup_*

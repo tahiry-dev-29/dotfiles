@@ -7,6 +7,105 @@ DOTFILES_DIR="$HOME/dotfiles"
 CONFIG_DIR="$HOME/.config"
 CURRENT_DATE="$(date +%Y%m%d_%H%M%S)"
 
+# --- Interactive selection functions (Space = check/uncheck) ---
+
+# ask_yes_no : simple prompt where Space = Yes, n/N = No
+ask_yes_no() {
+    local prompt="$1"
+    local key
+    echo -n "  [?] $prompt [space=Yes / n=No] "
+    read -s -n 1 key
+    echo ""
+    if [ "$key" = "n" ] || [ "$key" = "N" ]; then
+        echo "  ⏭️  No."
+        return 1
+    else
+        echo "  ✅ Yes."
+        return 0
+    fi
+}
+
+# select_apps : checkbox menu navigable with arrows, Space to toggle
+# Usage: select_apps apps_array_name wants_array_name
+select_apps() {
+    local -n _apps=$1
+    local -n _wants=$2
+    local count=${#_apps[@]}
+    local selected=0
+    local i key key2 key3 app
+
+    # Initialize all to true by default
+    for ((i=0; i<count; i++)); do
+        _wants[${_apps[$i]}]=true
+    done
+
+    while true; do
+        # Remonter le curseur pour redessiner le menu en place
+        echo -e "\033[${count}L" 2>/dev/null || true
+        tput cuu1 2>/dev/null || true
+
+        echo ""
+        echo "==============================================="
+        echo "📋  Select applications to install"
+        echo "   Up/Down arrows: navigate   Space: toggle   Enter: validate"
+        echo "==============================================="
+        echo ""
+
+        for ((i=0; i<count; i++)); do
+            app="${_apps[$i]}"
+            if [ "${_wants[$app]}" = true ]; then
+                checked="[X]"
+            else
+                checked="[ ]"
+            fi
+            if [ "$i" -eq "$selected" ]; then
+                echo "  ▶ $checked $app"
+            else
+                echo "    $checked $app"
+            fi
+        done
+
+        echo ""
+        read -s -n 1 key
+
+        case "$key" in
+            $'\x1b')
+                # Arrow key sequence (ESC [ A/B)
+                read -s -n 1 key2
+                read -s -n 1 key3
+                if [ "$key2" = "[" ]; then
+                    case "$key3" in
+                        "A")  # Haut
+                            selected=$((selected - 1))
+                            if [ "$selected" -lt 0 ]; then selected=$((count - 1)); fi
+                            ;;
+                        "B")  # Bas
+                            selected=$((selected + 1))
+                            if [ "$selected" -ge "$count" ]; then selected=0; fi
+                            ;;
+                    esac
+                fi
+                ;;
+            " ")
+                # Space: toggle selected application
+                app="${_apps[$selected]}"
+                if [ "${_wants[$app]}" = true ]; then
+                    _wants[$app]=false
+                else
+                    _wants[$app]=true
+                fi
+                ;;
+            "")
+                # Enter: confirm
+                break
+                ;;
+        esac
+    done
+
+    echo ""
+    echo "✅ Selection complete."
+}
+
 echo "==============================================="
 echo "🚀 Tahiry's Dotfiles Bootstrap Installer"
 echo "==============================================="
@@ -25,8 +124,7 @@ fi
 # 2. Install Dependencies
 echo ""
 echo "📦 System Dependencies"
-read -p "  [?] Do you want to auto-install required system tools (tree, ripgrep, fd, zoxide, btop, bun, pnpm, gh)? [Y/n] " ans_deps
-if [[ "$ans_deps" =~ ^([yY][eE][sS]|[yY]|"")$ ]]; then
+if ask_yes_no "Auto-install required system tools (tree, ripgrep, fd, zoxide, btop, bun, pnpm, gh) ?"; then
     echo "  🔄 Detecting OS and installing packages..."
     if command -v apt-get &> /dev/null; then
         sudo apt-get update
@@ -91,8 +189,7 @@ fi
 # 3. Visuals & Fonts
 echo ""
 echo "🎨 Visuals & Fonts"
-read -p "  [?] Do you want to auto-install MesloLGS NF (Nerd Font for Icons)? [Y/n] " ans_font
-if [[ "$ans_font" =~ ^([yY][eE][sS]|[yY]|"")$ ]]; then
+if ask_yes_no "Auto-install MesloLGS NF (Nerd Font for icons) ?"; then
     echo "  📥 Downloading MesloLGS NF..."
     if [[ "$OSTYPE" == "darwin"* ]]; then
         FONT_DIR="$HOME/Library/Fonts"
@@ -126,27 +223,73 @@ echo ""
 echo "-----------------------------------------------"
 
 declare -A wants
-apps=("nvim" "trunk" "lazygit" "lazydocker" "zsh" "fish" "ghostty" "eslint" "herdr")
+apps=("nvim" "trunk" "lazygit" "lazydocker" "zsh" "fish" "ghostty" "eslint" "herdr" "codex" "claude" "orca" "antigravity" "gh" "brave")
 
-for app in "${apps[@]}"; do
-    read -p "  [?] Install $app ? [Y/n] " response
-    if [[ "$response" =~ ^([nN][oO]|[nN])$ ]]; then
-        wants[$app]=false
-        echo "      ⏭️  Skipping $app."
-    else
-        wants[$app]=true
-    fi
-done
+select_apps apps wants
 
 echo "-----------------------------------------------"
+
+# 3.5. Git-crypt setup for encrypted secrets
+echo ""
+echo "🔐 Git-crypt — secret encryption"
+if command -v git-crypt &> /dev/null; then
+    # Check if git-crypt is already initialized in this repository
+    if git-crypt -C "$DOTFILES_DIR" status &>/dev/null; then
+        echo "  🔓 git-crypt already initialized. Unlocking (enter your secret password)..."
+        git-crypt -C "$DOTFILES_DIR" unlock || echo "  ⚠️  Unlock failed. Check your password."
+    elif [ -d "$DOTFILES_DIR/.git" ]; then
+        if ask_yes_no "Initialize git-crypt with a new secret password ?"; then
+            read -s -p "  Entrez le mot de passe secret pour git-crypt: " GITCRYPT_PASS
+            echo ""
+            echo "$GITCRYPT_PASS" | git-crypt -C "$DOTFILES_DIR" init -
+            echo "  ✅ git-crypt initialized. *.secret files and secrets/ are now encrypted."
+        fi
+    fi
+else
+    echo "  ⚠️  git-crypt not installed. *.secret files will not be decrypted."
+fi
+
 echo "🚀 Applying configurations..."
 
 mkdir -p "$CONFIG_DIR"
 
-# Standard Apps
+# Standard Apps (non-secret)
 for app in "nvim" "trunk" "lazygit" "lazydocker" "fish" "ghostty" "eslint"; do
     if [ "${wants[$app]}" = true ] && [ -d "$DOTFILES_DIR/stow/$app" ]; then
         stow_app "$app" "$HOME"
+    fi
+done
+
+# Apps with optional local secrets (codex, claude, orca, antigravity, gh, brave)
+# Secret files (*.secret) are NOT stored in this repository for security.
+# They must be provided locally by the user.
+for app in "codex" "claude" "orca" "antigravity" "gh" "brave"; do
+    if [ "${wants[$app]}" = true ] && [ -d "$DOTFILES_DIR/stow/$app" ]; then
+        echo ""
+        echo "🔐 Setting up $app (local secrets only)..."
+
+        # Stow non-secret config files only
+        stow -t "$HOME" -d "$DOTFILES_DIR/stow" --ignore='\.secret$' "$app" || {
+            echo "⚠️  Stow encountered conflicts for $app. Resolve them and re-run, or use stow --adopt."
+        }
+
+        # Check for existing local secret files and back them up
+        _secret_targets=$(find "$DOTFILES_DIR/stow/$app" -name "*.secret" -type f 2>/dev/null || true)
+        if [ -n "$_secret_targets" ]; then
+            echo "  🔒 Secret templates found for $app (not committed to repo for security):"
+            while IFS= read -r _st; do
+                _target="$HOME/${_st#$DOTFILES_DIR/stow/$app/}"
+                _target="${_target%.secret}"
+                mkdir -p "$(dirname "$_target")"
+                if [ -e "$_target" ] && [ ! -L "$_target" ]; then
+                    cp -a "$_target" "${_target}.bak.${CURRENT_DATE}"
+                    echo "  📦 Backed up existing $_target -> ${_target}.bak.${CURRENT_DATE}"
+                fi
+                echo "  ⚠️  Please manually place your secret at: $_target (chmod 600 recommended)"
+            done <<< "$_secret_targets"
+        else
+            echo "  ✅ No secret templates for $app."
+        fi
     fi
 done
 
@@ -177,8 +320,7 @@ if [ "${wants[zsh]}" = true ]; then
     # Clone ZSH Plugins
     echo ""
     echo "⚡ Setting up Zsh Plugins (Prezto, Autosuggestions, Syntax Highlighting)..."
-    read -p "  [?] Do you want to auto-clone required Zsh plugins? [Y/n] " ans_zsh_plugins
-    if [[ "$ans_zsh_plugins" =~ ^([yY][eE][sS]|[yY]|"")$ ]]; then
+    if ask_yes_no "Auto-clone required Zsh plugins ?"; then
         update_or_clone() {
             local dir=$1
             local repo=$2
@@ -211,28 +353,23 @@ if [ "${wants[zsh]}" = true ]; then
 
     echo ""
     echo "🧩 ZSH Optional Modules"
-    read -p "  [?] Do you want to enable the Angular & Nx Aliases? [y/N] " ans_angular
-    if [[ "$ans_angular" =~ ^([yY][eE][sS]|[yY])$ ]]; then
+    if ask_yes_no "Enable Angular & Nx aliases ?"; then
         [ -f "$DOTFILES_DIR/stow/zsh-optional/.angular_aliases.zsh" ] && ln -sf "$DOTFILES_DIR/stow/zsh-optional/.angular_aliases.zsh" "$HOME/.angular_aliases.zsh"
     fi
 
-    read -p "  [?] Do you want to enable the Docker Aliases? [y/N] " ans_docker
-    if [[ "$ans_docker" =~ ^([yY][eE][sS]|[yY])$ ]]; then
+    if ask_yes_no "Enable Docker aliases ?"; then
         [ -f "$DOTFILES_DIR/stow/zsh-optional/.docker_aliases.zsh" ] && ln -sf "$DOTFILES_DIR/stow/zsh-optional/.docker_aliases.zsh" "$HOME/.docker_aliases.zsh"
     fi
 
-    read -p "  [?] Do you want to enable the Flutter Aliases? [y/N] " ans_flutter
-    if [[ "$ans_flutter" =~ ^([yY][eE][sS]|[yY])$ ]]; then
+    if ask_yes_no "Enable Flutter aliases ?"; then
         [ -f "$DOTFILES_DIR/stow/zsh-optional/.flutter_aliases.zsh" ] && ln -sf "$DOTFILES_DIR/stow/zsh-optional/.flutter_aliases.zsh" "$HOME/.flutter_aliases.zsh"
     fi
 
-    read -p "  [?] Do you want to enable the NestJS & Prisma Aliases? [y/N] " ans_nestjs
-    if [[ "$ans_nestjs" =~ ^([yY][eE][sS]|[yY])$ ]]; then
+    if ask_yes_no "Enable NestJS & Prisma aliases ?"; then
         [ -f "$DOTFILES_DIR/stow/zsh-optional/.nestjs_prisma_aliases.zsh" ] && ln -sf "$DOTFILES_DIR/stow/zsh-optional/.nestjs_prisma_aliases.zsh" "$HOME/.nestjs_prisma_aliases.zsh"
     fi
 
-    read -p "  [?] Do you want to enable the Git & GitHub CLI Aliases? [y/N] " ans_git
-    if [[ "$ans_git" =~ ^([yY][eE][sS]|[yY])$ ]]; then
+    if ask_yes_no "Enable Git & GitHub CLI aliases ?"; then
         [ -f "$DOTFILES_DIR/stow/zsh-optional/.git_aliases.zsh" ] && ln -sf "$DOTFILES_DIR/stow/zsh-optional/.git_aliases.zsh" "$HOME/.git_aliases.zsh"
     fi
 fi
@@ -240,8 +377,7 @@ fi
 # 5. Skills Migration Tool (migrate_skills.py)
 echo ""
 echo "🤖 Skills Migration Tool (skill-list / skill-migrate / skill-sync)"
-read -p "  [?] Install migrate_skills.py to ~/.local/share/thr-skill/scripts/ (stable location)? [Y/n] " ans_skill
-if [[ "$ans_skill" =~ ^([yY][eE][sS]|[yY]|"")$ ]]; then
+if ask_yes_no "Install migrate_skills.py in ~/.local/share/thr-skill/scripts/ ?"; then
     mkdir -p "$HOME/.local/share/thr-skill/scripts"
     SKILL_SCRIPT_SRC=""
     for _candidate in \

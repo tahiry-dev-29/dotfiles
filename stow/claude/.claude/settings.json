@@ -1,0 +1,230 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(rm -rf *)",
+      "Bash(sudo *)",
+      "Bash(curl * | bash)",
+      "Bash(wget * | bash)",
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ],
+    "defaultMode": "bypassPermissions"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun /home/tahiry/.claude/scripts/command-validator/src/cli.ts"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "paplay '/home/tahiry/.claude/song/finish.mp3' 2>/dev/null || true"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "paplay '/home/tahiry/.claude/song/need-human.mp3' 2>/dev/null || true"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "^(startup|resume|clear|compact|fork)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash '/home/tahiry/.claude/hooks/herdr-agent-state.sh' session",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "TeammateIdle": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GHOSTEX_AGENT='claude' '/home/tahiry/.local/share/ghostex/hooks/agent-shell-notify.sh'",
+            "timeout": 5
+          }
+        ],
+        "matcher": "*"
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "bun /home/tahiry/.claude/scripts/statusline/src/index.ts",
+    "padding": 0
+  },
+  "theme": "dark",
+  "cleanupPeriodDays": 36500,
+  "env": {
+    "CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"
+  }
+}
